@@ -14,13 +14,27 @@ export default function StudentSidebar({ activeItemId, isOpen, onClose }: Studen
   const navigate = useNavigate();
 
   const navItems = [
-    { id: 'dashboard', label: isHi ? 'डैशबोर्ड' : 'Dashboard', subLabel: isHi ? 'Dashboard' : 'Home', icon: '🏠', href: '/student?tab=dashboard' },
-    { id: 'search',    label: isHi ? 'लाइब्रेरी खोजें' : 'Find Libraries', subLabel: isHi ? 'Find Libraries' : 'Search & Book', icon: '🔍', href: '/search' },
-    { id: 'bookings',  label: isHi ? 'मेरी बुकिंग' : 'My Bookings', subLabel: isHi ? 'My Bookings' : 'Seat Reservations', icon: '📅', href: '/student?tab=bookings' },
-    { id: 'passes',    label: isHi ? 'बुकिंग और पास' : 'Bookings & Passes', subLabel: isHi ? 'Bookings & Passes' : 'QR Passes', icon: '⚡', href: '/student?tab=bookings' },
-    { id: 'wallet',    label: isHi ? 'खर्च और वॉलेट' : 'Spendings & Wallet', subLabel: isHi ? 'Spendings & Wallet' : 'Balance & Fines', icon: '💳', href: '/student?tab=wallet' },
-    { id: 'books',     label: isHi ? 'मेरी किताबें' : 'My Books', subLabel: isHi ? 'My Books' : 'Circulation', icon: '📚', href: '/student?tab=books' },
-    { id: 'privacy',   label: isHi ? 'सेटिंग्स' : 'Settings', subLabel: isHi ? 'Settings' : 'Privacy & Log', icon: '⚙️', href: '/student?tab=privacy' },
+    { id: 'dashboard', label: isHi ? 'होम' : 'Home', icon: (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" /></svg>
+    ), href: '/dashboard?tab=dashboard' },
+    { id: 'search',    label: isHi ? 'खोजें' : 'Search', icon: (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+    ), href: '/search' },
+    { id: 'bookings',  label: isHi ? 'बुकिंग' : 'Bookings', icon: (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" /></svg>
+    ), href: '/dashboard?tab=bookings' },
+    { id: 'waitlists', label: isHi ? 'प्रतीक्षा सूची' : 'Waitlists', icon: (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 10h16M4 14h16M4 18h16" /></svg>
+    ), href: '/dashboard?tab=waitlists' },
+    { id: 'wallet',  label: isHi ? 'भुगतान' : 'Payments', icon: (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+    ), href: '/dashboard?tab=wallet' },
+    { id: 'books',     label: isHi ? 'किताबें' : 'Books', icon: (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477-4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>
+    ), href: '/dashboard?tab=books' },
+    { id: 'complaints',label: isHi ? 'शिकायतें' : 'Complaints', icon: (
+      <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" /></svg>
+    ), href: '/dashboard?tab=complaints' },
   ];
 
   return (
@@ -44,8 +58,8 @@ export default function StudentSidebar({ activeItemId, isOpen, onClose }: Studen
         {/* Sidebar header */}
         <div className="flex items-center justify-between px-5 pt-6 pb-4 border-b border-slate-200 dark:border-white/10">
           <Link to="/" className="flex items-center gap-3" onClick={onClose}>
-            <img src="/eduglobin_logo.png" alt="EduGlobin" className="w-9 h-9 rounded-full object-cover border-2 border-violet-500" onError={e => { (e.target as any).src = 'https://ui-avatars.com/api/?name=EG&background=7c3aed&color=fff&size=36'; }} />
-            <span className="font-black text-lg tracking-tight text-slate-900 dark:text-white">EduGlobin</span>
+            <img src="/eduglobin_logo.png" alt="EduGlobin" className="w-9 h-9 rounded-full object-cover border-2 border-[#ffdb4d] dark:bg-white p-0.5" onError={e => { (e.target as any).src = 'https://ui-avatars.com/api/?name=EG&background=ffdb4d&color=000&size=36'; }} />
+            <span className="font-black text-lg tracking-tight text-black dark:text-white">EduGlobin</span>
           </Link>
           <button
             onClick={onClose}
@@ -53,21 +67,10 @@ export default function StudentSidebar({ activeItemId, isOpen, onClose }: Studen
           >✕</button>
         </div>
 
-        {/* Student profile mini card */}
-        <div className="mx-4 my-4 px-4 py-3 rounded-2xl bg-violet-50/80 dark:bg-white/5 border border-violet-100 dark:border-white/10">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-violet-600 flex items-center justify-center text-white font-black text-base shadow-sm">
-              S
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="font-bold text-slate-900 dark:text-white text-sm truncate">Student</p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">student@eduglobin.com</p>
-            </div>
-          </div>
-        </div>
+        {/* Student profile mini card removed as per new design (now in header) */}
 
         {/* Nav links */}
-        <nav className="flex-1 px-3 space-y-1 overflow-y-auto py-2">
+        <nav className="flex-1 px-3 space-y-1.5 overflow-y-auto py-6">
           {navItems.map(item => {
             const isActive = item.id === activeItemId;
             return (
@@ -77,56 +80,34 @@ export default function StudentSidebar({ activeItemId, isOpen, onClose }: Studen
                   onClose();
                   navigate(item.href);
                 }}
-                className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left transition-all cursor-pointer ${
+                className={`w-full flex items-center gap-4 px-4 py-3 rounded-xl text-left transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-violet-600 text-white shadow-md shadow-violet-600/30'
-                    : 'text-slate-600 dark:text-slate-400 hover:bg-violet-50 dark:hover:bg-white/8 hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-[#ffdb4d] text-black font-bold shadow-md'
+                    : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'
                 }`}
               >
-                <span className="text-lg shrink-0">{item.icon}</span>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-bold leading-tight truncate">{item.label}</p>
-                  <p className={`text-[10px] leading-tight ${isActive ? 'text-violet-200' : 'text-slate-400 dark:text-slate-500'}`}>{item.subLabel}</p>
-                </div>
+                <span className={`flex items-center justify-center ${isActive ? 'text-black' : 'text-gray-400 dark:text-gray-500'}`}>
+                  {item.icon}
+                </span>
+                <span className="text-sm leading-tight flex-1">{item.label}</span>
               </button>
             );
           })}
 
           <div className="border-t border-slate-200 dark:border-white/10 my-3" />
 
+          <div className="border-t border-slate-200 dark:border-white/10 my-3" />
+
           <button
-            onClick={() => { onClose(); navigate('/help'); }}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-slate-600 dark:text-slate-400 hover:bg-violet-50 dark:hover:bg-white/8 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer"
+            onClick={() => { import('../lib/supabase').then(({supabase}) => supabase.auth.signOut()); navigate('/'); }}
+            className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 font-bold transition cursor-pointer"
           >
-            <span className="text-lg shrink-0">❓</span>
+            <span className="text-lg shrink-0">🚪</span>
             <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold leading-tight">{isHi ? 'सहायता' : 'Help & Support'}</p>
-              <p className="text-[10px] leading-tight text-slate-400 dark:text-slate-500">{isHi ? 'Help & Support' : 'FAQs, Helpline & Chat'}</p>
-            </div>
-          </button>
-          <button
-            onClick={() => { onClose(); navigate('/feedback'); }}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-left text-slate-600 dark:text-slate-400 hover:bg-violet-50 dark:hover:bg-white/8 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer"
-          >
-            <span className="text-lg shrink-0">💬</span>
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-bold leading-tight">{isHi ? 'फ़ीडबैक दें' : 'Give Feedback'}</p>
-              <p className="text-[10px] leading-tight text-slate-400 dark:text-slate-500">{isHi ? 'Give Feedback' : 'Rate your experience'}</p>
+              <p className="text-sm leading-tight">{isHi ? 'लॉग आउट' : 'Sign Out'}</p>
             </div>
           </button>
         </nav>
-
-        {/* Bottom brand card */}
-        <div className="mx-4 mb-6 p-4 rounded-2xl bg-gradient-to-br from-violet-600 to-indigo-700 dark:from-violet-900/60 dark:to-indigo-900/40 border border-violet-500/20 text-white">
-          <p className="text-sm font-black text-white">{isHi ? 'पढ़ाई का बेहतर ठिकाना' : 'Your Ultimate Study Hub'}</p>
-          <p className="text-[10px] text-violet-200 dark:text-violet-300 mt-0.5">Discover. Book. Study. Grow.</p>
-          <button
-            onClick={() => { import('../lib/supabase').then(({supabase}) => supabase.auth.signOut()); }}
-            className="mt-3 w-full py-1.5 rounded-xl bg-rose-600/80 hover:bg-rose-500 text-white text-xs font-bold transition cursor-pointer"
-          >
-            🚪 {isHi ? 'साइन आउट / Sign Out' : 'Sign Out'}
-          </button>
-        </div>
       </aside>
     </>
   );

@@ -166,87 +166,104 @@ export default function SearchPage() {
       <div className="flex-1 flex flex-col h-screen overflow-hidden relative">
         
         {/* TOP HEADER */}
-        <header className="bg-white dark:bg-[#0c1220] border-b border-slate-200 dark:border-slate-800 px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center gap-4 sticky top-0 z-10 shadow-sm">
-          <div className="flex items-center w-full sm:w-auto gap-3">
-            <button onClick={() => setIsSidebarOpen(true)} className="lg:hidden p-2 -ml-2 text-slate-500 hover:text-slate-800">
-              ☰
-            </button>
-            <div className="flex-1 sm:w-80 relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">🔍</span>
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={e => e.key === 'Enter' && fetchLibraries()}
-                placeholder="Search libraries, areas, or landmarks..."
-                className="w-full pl-9 pr-4 py-2.5 bg-slate-100 dark:bg-slate-800 border-none rounded-full text-sm focus:ring-2 focus:ring-violet-500 transition-all"
-              />
-            </div>
+        <div className="px-4 sm:px-6 lg:px-8 py-6 bg-white dark:bg-[#0c1220] border-b border-slate-200 dark:border-slate-800">
+          <div className="flex items-center gap-3 mb-2">
+             <button onClick={() => setIsSidebarOpen(true)} className="lg:hidden p-2 -ml-2 text-slate-500 hover:text-slate-800">
+                ☰
+             </button>
+             <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white font-headers">Find Libraries</h1>
           </div>
+          <p className="text-sm text-slate-500 dark:text-slate-400 mb-6">Discover verified libraries, compare facilities, and book your seat in seconds.</p>
           
-          <div className="flex w-full sm:w-auto items-center gap-3 sm:ml-auto">
-            <div className="relative flex-1 sm:w-48">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400">📍</span>
-              <input
-                type="text"
-                value={cityInput}
-                onChange={e => {
-                  setCityInput(e.target.value);
-                  setSearchMode('CITY');
-                }}
-                onKeyDown={e => e.key === 'Enter' && fetchLibraries()}
-                placeholder="Indore"
-                className="w-full pl-9 pr-4 py-2.5 bg-slate-100 dark:bg-slate-800 border-none rounded-full text-sm focus:ring-2 focus:ring-violet-500 transition-all"
-              />
-            </div>
-            <button onClick={fetchLibraries} className="p-2.5 bg-violet-600 hover:bg-violet-500 text-white rounded-full transition-colors flex-shrink-0 shadow-md">
-              🔍
-            </button>
+          <div className="flex flex-col md:flex-row gap-3">
+             <div className="flex-1 relative">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">🔍</span>
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={e => e.key === 'Enter' && fetchLibraries()}
+                  placeholder="Search libraries, areas, or landmarks..."
+                  className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:border-violet-500 focus:ring-1 focus:ring-violet-500 transition-all outline-none"
+                />
+             </div>
+             
+             <div className="relative md:w-64">
+                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">📍</span>
+                <input
+                  type="text"
+                  value={searchMode === 'GPS' && locationLabel ? locationLabel : cityInput}
+                  onChange={e => {
+                    setCityInput(e.target.value);
+                    setSearchMode('CITY');
+                    setLocationLabel('');
+                  }}
+                  onKeyDown={e => e.key === 'Enter' && fetchLibraries()}
+                  placeholder={searchMode === 'GPS' && lat !== null ? 'Current Location' : 'Find Library'}
+                  className="w-full pl-10 pr-4 py-3 bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl text-sm focus:border-violet-500 focus:ring-1 focus:ring-violet-500 transition-all outline-none"
+                />
+                {searchMode !== 'GPS' && (
+                  <button onClick={detectGpsLocation} title="Use GPS Location" className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-blue-500 font-bold hover:underline">
+                    GPS
+                  </button>
+                )}
+             </div>
+
+             <button onClick={fetchLibraries} className="bg-[#ffdb4d] hover:bg-[#e6c545] text-black font-bold py-3 px-8 rounded-xl transition-colors shadow-sm whitespace-nowrap">
+                Search
+             </button>
           </div>
-        </header>
+        </div>
 
         {/* SCROLLABLE MAIN */}
         <main className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-6">
           
-          {/* HERO BANNER */}
-          <div className="mb-8 p-6 rounded-3xl bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-slate-800 dark:to-indigo-900/30 border border-indigo-100 dark:border-indigo-800 flex flex-col md:flex-row items-center justify-between">
-            <div>
-              <p className="text-xs font-bold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1">FIND YOUR PERFECT STUDY SPACE</p>
-              <h1 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-slate-900 dark:text-white font-headers">
-                Search Libraries in <span className="text-blue-600 dark:text-blue-400">{cityInput || 'Indore'}</span>
-              </h1>
-              <p className="text-sm text-slate-600 dark:text-slate-300 mt-2 max-w-lg">
-                Discover verified libraries, compare facilities, and book your seat in seconds. A focused mind, a brighter future.
-              </p>
-            </div>
-            <div className="hidden md:block text-5xl">
-              👨‍💻
-            </div>
-          </div>
+          {/* ADVANCED FILTERS CARD */}
+          <div className="bg-white dark:bg-[#0c1220] border border-slate-200 dark:border-slate-800 rounded-2xl p-5 mb-8 shadow-sm">
+             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                
+                {/* Exams */}
+                <div>
+                   <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 uppercase tracking-wider">
+                     🎓 Exams
+                   </label>
+                   <div className="flex flex-wrap gap-2">
+                      {['JEE', 'NEET', 'UPSC', 'SSC'].map(ex => (
+                        <button key={ex} onClick={() => toggleExam(ex)} className={`px-3 py-1.5 rounded-lg text-xs font-bold border transition-colors ${selectedExams.includes(ex) ? 'bg-[#ffdb4d]/20 border-[#ffdb4d] text-[#d4af37]' : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'}`}>
+                           {ex} {selectedExams.includes(ex) && '×'}
+                        </button>
+                      ))}
+                   </div>
+                </div>
 
-          {/* HORIZONTAL FILTERS BAR */}
-          <div className="flex flex-wrap items-center gap-3 mb-6 bg-white dark:bg-[#0c1220] p-2 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
-            <div className="flex items-center gap-1.5 px-3 py-1.5 border-r border-slate-200 dark:border-slate-700 text-sm font-bold text-slate-700 dark:text-slate-200">
-              <span className="text-violet-600">⚙️</span> Filters
-            </div>
-            
-            {searchMode === 'GPS' && (
-              <button onClick={() => setRadiusKm(radiusKm === 5 ? 15 : 5)} className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center gap-2">
-                <span>📍 Distance:</span> <span className="text-violet-600">{radiusKm} km</span>
-              </button>
-            )}
-            
-            <button onClick={() => setMaxMonthlyPrice(maxMonthlyPrice === 2500 ? 1000 : 2500)} className="px-4 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center gap-2">
-              <span>💰 Price:</span> <span className="text-violet-600">≤ ₹{maxMonthlyPrice}</span>
-            </button>
+                {/* Female Safe */}
+                <div>
+                   <label className="flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 uppercase tracking-wider">
+                     🩷 Female Safe
+                   </label>
+                   <div className="flex bg-slate-50 dark:bg-slate-900 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                      {['Any', 'Yes', 'Preferred'].map(opt => (
+                         <button key={opt} onClick={() => setGirlsOnlyOnly(opt === 'Yes')} className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors ${girlsOnlyOnly && opt === 'Yes' ? 'bg-[#ffdb4d] text-black shadow-sm' : (!girlsOnlyOnly && opt === 'Any' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm' : 'text-slate-500 hover:text-slate-700')}`}>
+                            {opt}
+                         </button>
+                      ))}
+                   </div>
+                </div>
 
-            <button onClick={() => setAcRequired(!acRequired)} className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-2 border ${acRequired ? 'border-sky-500 bg-sky-50 text-sky-700' : 'bg-slate-100 border-transparent hover:bg-slate-200 text-slate-700'}`}>
-              ❄️ AC {acRequired ? '✓' : 'Any'}
-            </button>
-            
-            <button onClick={() => setGirlsOnlyOnly(!girlsOnlyOnly)} className={`px-4 py-2 rounded-xl text-xs font-semibold transition flex items-center gap-2 border ${girlsOnlyOnly ? 'border-pink-500 bg-pink-50 text-pink-700' : 'bg-slate-100 border-transparent hover:bg-slate-200 text-slate-700'}`}>
-              🩷 Girls Safe {girlsOnlyOnly ? '✓' : ''}
-            </button>
+                {/* Distance Radius */}
+                <div>
+                   <label className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300 mb-2 uppercase tracking-wider">
+                     <span className="flex items-center gap-2">📍 Distance Radius</span>
+                     <span className="bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded text-[10px]">Within {radiusKm} km</span>
+                   </label>
+                   <input type="range" min="1" max="50" value={radiusKm} onChange={e => setRadiusKm(Number(e.target.value))} className="w-full accent-[#ffdb4d]" />
+                   <div className="flex justify-between text-[10px] text-slate-400 font-bold mt-1">
+                      <span>1 km</span>
+                      <span>50 km</span>
+                   </div>
+                </div>
+
+             </div>
           </div>
 
           <div className="flex flex-col lg:flex-row gap-6 lg:gap-8">

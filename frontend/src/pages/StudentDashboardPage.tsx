@@ -48,11 +48,11 @@ export default function StudentDashboardPage() {
   const { i18n } = useTranslation();
   const isHi = i18n.language?.startsWith('hi');
   const [searchParams] = useSearchParams();
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'bookings' | 'passes' | 'wallet' | 'books' | 'libraries' | 'privacy' | 'active' | 'complaints'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'bookings' | 'passes' | 'wallet' | 'books' | 'libraries' | 'privacy' | 'active' | 'complaints' | 'waitlists'>('dashboard');
 
   useEffect(() => {
     const tab = searchParams.get('tab');
-    if (tab && ['dashboard', 'bookings', 'passes', 'wallet', 'books', 'libraries', 'privacy', 'active', 'complaints'].includes(tab)) {
+    if (tab && ['dashboard', 'bookings', 'passes', 'wallet', 'books', 'libraries', 'privacy', 'active', 'complaints', 'waitlists'].includes(tab)) {
       setActiveTab(tab as any);
     }
   }, [searchParams]);
@@ -66,7 +66,38 @@ export default function StudentDashboardPage() {
   const userEmail = "student@example.com";
   const getGreeting = () => "Welcome back";
   const savedLibraries: any[] = [];
-  const complaints: any[] = [];
+  const mockWaitlists = [
+    { id: 1, name: 'Pragati Study Point', location: 'Talwandi, Kota', date: '25 Sep 2026', pos: 5, est: '~ 2 days', img: 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?q=80&w=400&auto=format&fit=crop', tags: ['AC', 'WiFi', 'Quiet Zone'] },
+    { id: 2, name: 'The Study Hub', location: 'Vijay Nagar, Indore', date: '22 Sep 2026', pos: 2, est: '~ 1 day', img: 'https://images.unsplash.com/photo-1497633762265-9d179a990aa6?q=80&w=400&auto=format&fit=crop', tags: ['WiFi', 'Power Backup', 'Cafeteria'] },
+    { id: 3, name: 'Scholars Point', location: 'Rajwada, Indore', date: '20 Sep 2026', pos: 8, est: '~ 3 days', img: 'https://images.unsplash.com/photo-1512820790803-83ca734da794?q=80&w=400&auto=format&fit=crop', tags: ['AC', 'WiFi', 'Group Study'] },
+  ];
+
+  const mockPayments = [
+    { id: '1', date: '27 Sep 2026', desc: 'Seat Booking', library: 'Pragati Study Point', amount: '₹ 800', status: 'Paid' },
+    { id: '2', date: '22 Sep 2026', desc: 'Monthly Pass', library: 'The Study Hub', amount: '₹ 1,000', status: 'Paid' },
+    { id: '3', date: '18 Sep 2026', desc: 'Fine Payment', library: 'Scholars Point', amount: '₹ 50', status: 'Paid' },
+    { id: '4', date: '10 Sep 2026', desc: 'Seat Booking', library: 'Focus Library', amount: '₹ 700', status: 'Failed' },
+    { id: '5', date: '02 Sep 2026', desc: 'Wallet Top Up', library: '—', amount: '₹ 1,000', status: 'Paid' },
+  ];
+
+  const mockComplaintsList = [
+    { id: '#C2026001', title: 'WiFi not working', desc: 'The internet is not working in the 2nd floor reading area.', lib: 'Pragati Study Point', date: '25 Sep 2026', status: 'OPEN', icon: '📶', bg: 'bg-amber-500', text: 'text-amber-500' },
+    { id: '#C2026002', title: 'AC not working', desc: 'The AC is not functioning properly in the main hall.', lib: 'The Study Hub', date: '22 Sep 2026', status: 'IN_PROGRESS', icon: '❄️', bg: 'bg-blue-500', text: 'text-blue-500' },
+    { id: '#C2026003', title: 'Seat cleaning issue', desc: 'The seats are not cleaned regularly.', lib: 'Scholars Point', date: '18 Sep 2026', status: 'RESOLVED', icon: '🪑', bg: 'bg-emerald-500', text: 'text-emerald-500' },
+    { id: '#C2026004', title: 'Charging port not working', desc: 'Charging ports at window seats are not working.', lib: 'Focus Library', date: '10 Sep 2026', status: 'CLOSED', icon: '🔌', bg: 'bg-gray-500', text: 'text-gray-500' },
+  ];
+
+  const mockBooksLoan = [
+    { id: '1', title: 'Indian Polity', author: 'M. Laxmikanth', lib: 'Pragati Study Point, Vijay Nagar', borrowed: '2 Oct 2026', due: '16 Oct 2026', daysLeft: 14, img: 'https://m.media-amazon.com/images/I/71X8Nd-b91L._AC_UF1000,1000_QL80_.jpg' }
+  ];
+
+  const mockCatalog = [
+    { id: '1', title: 'A Brief History of Modern India', author: 'Rajiv Ahir', cat: 'History', free: 1 },
+    { id: '2', title: 'Certificate Physical and Human Geography', author: 'G. C. Leong', cat: 'Geography', free: 2 },
+    { id: '3', title: 'Indian Economic Development (NCERT)', author: 'NCERT', cat: 'Economics', free: 3 },
+    { id: '4', title: 'Indian Polity', author: 'M. Laxmikanth', cat: 'Polity', free: 1 },
+    { id: '5', title: 'Organisation Theory', author: 'Stephen P. Robbins', cat: 'Management', free: 2 },
+  ];
   const formatTime = (d: string) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const formatDate = (d: string) => new Date(d).toLocaleDateString();
   const setSelectedBooking = (b: any) => {};
@@ -104,9 +135,60 @@ export default function StudentDashboardPage() {
   // Top-Up / Session Extension Modal State
   const [topupBooking, setTopupBooking] = useState<StudentBooking | null>(null);
   const [topupMinutes, setTopupMinutes] = useState<number>(60);
-  const [topupLoading, setTopupLoading] = useState<boolean>(false);
   const [topupAlternatives, setTopupAlternatives] = useState<any | null>(null);
   const [selectedAltSeatId, setSelectedAltSeatId] = useState<string | null>(null);
+
+  // Complaints / Support State
+  const [myComplaints, setMyComplaints] = useState<any[]>([]);
+  const [showComplaintModal, setShowComplaintModal] = useState(false);
+  const [complaintForm, setComplaintForm] = useState({
+    libraryId: '', category: 'FACILITY', description: '', priority: 'NORMAL'
+  });
+  const [complaintSubmitting, setComplaintSubmitting] = useState(false);
+
+  const fetchComplaints = async () => {
+    try {
+      const { data } = await api.get('/api/v1/students/me/complaints');
+      if (data?.success) setMyComplaints(data.data);
+    } catch (err) {
+      console.error('Error fetching complaints:', err);
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab === 'complaints') {
+      fetchComplaints();
+    }
+  }, [activeTab]);
+
+  const handleCreateComplaint = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!complaintForm.libraryId) return alert('Please select a library.');
+    if (!complaintForm.description.trim()) return alert('Description is required.');
+    
+    setComplaintSubmitting(true);
+    try {
+      const { data } = await api.post('/api/v1/complaints', {
+        libraryId: complaintForm.libraryId,
+        category: complaintForm.category,
+        description: complaintForm.description,
+        priority: complaintForm.priority,
+        scope: 'LIBRARY_SPECIFIC',
+        isAnonymous: false
+      });
+      if (data?.success) {
+        alert('Support ticket raised successfully!');
+        setShowComplaintModal(false);
+        fetchComplaints();
+      } else {
+        alert(data?.message || 'Failed to submit complaint.');
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Failed to submit complaint.');
+    } finally {
+      setComplaintSubmitting(false);
+    }
+  };
 
   const handleOpenTopup = async (b: StudentBooking) => {
     setTopupBooking(b);
@@ -494,160 +576,530 @@ export default function StudentDashboardPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f6f8fc] dark:bg-[#07090f] text-slate-800 dark:text-slate-100 flex flex-col transition-colors duration-300">
+    <div className="min-h-screen bg-white dark:bg-[#0a0a0a] text-slate-800 dark:text-slate-100 flex flex-col transition-colors duration-300">
       <Navbar onToggleSidebar={() => setSidebarOpen(prev => !prev)} />
 
       <div className="flex flex-1 overflow-hidden">
         <StudentSidebar activeItemId={activeTab} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-        <main className="flex-1 overflow-y-auto relative">
+        <main className="flex-1 overflow-y-auto relative pb-24 md:pb-0">
           <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
         
-        {/* HEADER / WELCOME SECTION */}
-        <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-[#ffdb4d] opacity-10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
-          
-          <div className="relative z-10 flex items-center gap-5">
-            <div className="w-16 h-16 rounded-full bg-gray-100 border-2 border-white shadow-sm flex items-center justify-center text-2xl font-bold text-gray-400 overflow-hidden">
-              {profile?.avatar_url ? (
-                <img src={profile.avatar_url} alt="Profile" className="w-full h-full object-cover" />
-              ) : (
-                profile?.full_name?.charAt(0) || userEmail?.charAt(0)?.toUpperCase() || 'S'
-              )}
-            </div>
-            <div>
-              <p className="text-sm font-medium text-gray-500 mb-1">{getGreeting()},</p>
-              <h1 className="text-2xl sm:text-3xl font-black text-gray-900 tracking-tight">
-                {profile?.full_name || userEmail?.split('@')[0] || 'Student'}
-              </h1>
-            </div>
-          </div>
-          
-          <div className="relative z-10 grid grid-cols-2 gap-3 w-full md:w-auto">
-            <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 min-w-[120px]">
-              <div className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-1">Bookings</div>
-              <div className="text-2xl font-black text-gray-900">{bookings.length}</div>
-            </div>
-            <div className="bg-gray-50 rounded-2xl p-4 border border-gray-100 min-w-[120px]">
-              <div className="text-xs font-semibold text-gray-500 uppercase tracking-widest mb-1">Libraries</div>
-              <div className="text-2xl font-black text-gray-900">{savedLibraries.length}</div>
-            </div>
-          </div>
-        </div>
+
 
         {/* NAVIGATION TABS */}
-        <div className="flex overflow-x-auto hide-scrollbar gap-2 pb-2">
-          {[
-            { id: 'active', label: 'Dashboard', icon: '⚡' },
-            { id: 'libraries', label: 'My Libraries', icon: '📚' },
-            { id: 'books', label: 'Circulation', icon: '📖' },
-            { id: 'complaints', label: 'Support', icon: '🎧' }
-          ].map(tab => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-bold whitespace-nowrap transition-all ${
-                activeTab === tab.id
-                  ? 'bg-gray-900 text-white shadow-md'
-                  : 'bg-white text-gray-600 border border-gray-200 hover:border-gray-300 hover:bg-gray-50'
-              }`}
-            >
-              <span>{tab.icon}</span>
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
         {/* TAB CONTENTS */}
-        <div className="mt-6">
+        <div className="mt-2">
           
-          {/* DASHBOARD TAB (Active Bookings) */}
+          {/* DASHBOARD TAB */}
           {activeTab === 'active' && (
-            <div className="space-y-6">
+            <div className="space-y-8 animate-fade-in">
+              {/* HEADER / WELCOME SECTION */}
+              <div className="bg-white dark:bg-gradient-to-r dark:from-[#111] dark:to-[#1a1a1a] rounded-3xl p-6 sm:p-8 shadow-sm border border-gray-100 dark:border-[#222] flex flex-col md:flex-row justify-between gap-6 relative overflow-hidden group">
+                
+                {/* Background Image for dark mode */}
+                <div className="hidden dark:block absolute inset-0 opacity-30 bg-[url('https://images.unsplash.com/photo-1507842217343-583bb7270b66?q=80&w=1200&auto=format&fit=crop')] bg-cover bg-center mix-blend-overlay"></div>
+                <div className="hidden dark:block absolute inset-0 bg-gradient-to-r from-[#111] via-[#111]/90 to-transparent"></div>
+                
+                <div className="absolute top-0 right-0 w-64 h-64 bg-[#ffdb4d] opacity-10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
+                
+                <div className="relative z-10 flex flex-col justify-center">
+                  <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-1">{getGreeting()},</p>
+                  <h1 className="text-3xl sm:text-5xl font-black text-gray-900 dark:text-white tracking-tight mb-2 flex items-center gap-2">
+                    {profile?.full_name || userEmail?.split('@')[0] || 'Student'} 👋
+                  </h1>
+                  <p className="text-sm text-gray-500 dark:text-gray-300 font-medium mt-1">Here's your library overview for today.</p>
+                </div>
+                
+                <div className="relative z-10 w-full md:w-[320px]">
+                  <div className="bg-white/80 dark:bg-[#111]/90 backdrop-blur-md border border-gray-200 dark:border-[#333] rounded-2xl p-4 shadow-xl">
+                     <div className="flex justify-between items-center mb-3">
+                        <h2 className="text-sm font-black text-gray-900 dark:text-white">Notifications</h2>
+                        <button className="text-[10px] font-bold text-[#d4af37] hover:underline">View All</button>
+                     </div>
+                     <div className="space-y-2">
+                        <div className="flex items-center gap-3 bg-emerald-50/50 dark:bg-emerald-900/10 p-2.5 rounded-xl border border-emerald-100/50 dark:border-emerald-900/30">
+                           <div className="w-8 h-8 shrink-0 bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400 rounded-lg flex items-center justify-center text-sm">✅</div>
+                           <div className="min-w-0">
+                              <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">Your seat is confirmed</h4>
+                              <p className="text-[10px] font-medium text-gray-500 dark:text-gray-400 truncate">Pragati Study Point • Today, 4:30 PM</p>
+                           </div>
+                        </div>
+                        <div className="flex items-center gap-3 bg-rose-50/50 dark:bg-rose-900/10 p-2.5 rounded-xl border border-rose-100/50 dark:border-rose-900/30">
+                           <div className="w-8 h-8 shrink-0 bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-400 rounded-lg flex items-center justify-center text-sm">⚠️</div>
+                           <div className="min-w-0">
+                              <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">Payment due soon</h4>
+                              <p className="text-[10px] font-medium text-rose-500 dark:text-rose-400 truncate">₹800 due in 2 days</p>
+                           </div>
+                        </div>
+                        <div className="flex items-center gap-3 bg-blue-50/50 dark:bg-blue-900/10 p-2.5 rounded-xl border border-blue-100/50 dark:border-blue-900/30">
+                           <div className="w-8 h-8 shrink-0 bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 rounded-lg flex items-center justify-center text-sm">📖</div>
+                           <div className="min-w-0">
+                              <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">New books available</h4>
+                              <p className="text-[10px] font-medium text-gray-500 dark:text-gray-400 truncate">at The Study Hub</p>
+                           </div>
+                        </div>
+                     </div>
+                  </div>
+                </div>
+              </div>
               
-              <div className="flex items-center justify-between">
-                <h2 className="text-xl font-bold text-gray-900">Current Passes & Bookings</h2>
-                <button 
-                  onClick={() => navigate('/search')}
-                  className="text-sm font-bold text-gray-900 underline decoration-2 decoration-[#ffdb4d] underline-offset-4 hover:text-black transition"
-                >
-                  Book New Pass →
-                </button>
+              {/* STATS GLANCE */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex flex-col hover:border-[#ffdb4d] transition group cursor-pointer shadow-sm" onClick={() => setActiveTab('bookings')}>
+                    <div className="flex items-center gap-3 mb-4">
+                       <div className="w-10 h-10 rounded-xl bg-[#ffdb4d]/20 text-[#d4af37] flex items-center justify-center text-lg shrink-0">📅</div>
+                       <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight">My Bookings</h3>
+                    </div>
+                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">1</div>
+                    <div className="text-[#d4af37] text-xs font-bold flex items-center gap-1 group-hover:underline mt-auto">View All <span className="text-lg leading-none">&rarr;</span></div>
+                 </div>
+                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex flex-col hover:border-[#ffdb4d] transition group cursor-pointer shadow-sm" onClick={() => setActiveTab('wallet')}>
+                    <div className="flex items-center gap-3 mb-4">
+                       <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-900/20 text-rose-500 flex items-center justify-center text-lg shrink-0">💳</div>
+                       <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight">Dues</h3>
+                    </div>
+                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">₹800</div>
+                    <div className="text-[#d4af37] text-xs font-bold flex items-center gap-1 group-hover:underline mt-auto">Pay Now <span className="text-lg leading-none">&rarr;</span></div>
+                 </div>
+                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex flex-col hover:border-[#ffdb4d] transition group cursor-pointer shadow-sm" onClick={() => navigate('/search')}>
+                    <div className="flex items-center gap-3 mb-4">
+                       <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/20 text-emerald-500 flex items-center justify-center text-lg shrink-0">🏛️</div>
+                       <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight">My Libraries</h3>
+                    </div>
+                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">3</div>
+                    <div className="text-[#d4af37] text-xs font-bold flex items-center gap-1 group-hover:underline mt-auto">View All <span className="text-lg leading-none">&rarr;</span></div>
+                 </div>
+                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex flex-col hover:border-[#ffdb4d] transition group cursor-pointer shadow-sm" onClick={() => setActiveTab('waitlists' as any)}>
+                    <div className="flex items-center gap-3 mb-4">
+                       <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/20 text-amber-500 flex items-center justify-center text-lg shrink-0">⏳</div>
+                       <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight">My Waitlists</h3>
+                    </div>
+                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">1</div>
+                    <div className="text-[#d4af37] text-xs font-bold flex items-center gap-1 group-hover:underline mt-auto">View All <span className="text-lg leading-none">&rarr;</span></div>
+                 </div>
               </div>
 
-              {loading ? (
-                <div className="py-20 flex justify-center"><div className="w-8 h-8 border-4 border-gray-200 border-t-gray-900 rounded-full animate-spin"></div></div>
-              ) : bookings.length === 0 ? (
-                <div className="bg-white rounded-3xl p-10 text-center border border-gray-100 shadow-sm">
-                  <div className="text-5xl mb-4">🪑</div>
-                  <h3 className="text-lg font-bold text-gray-900 mb-2">No Active Bookings</h3>
-                  <p className="text-sm text-gray-500 mb-6 max-w-sm mx-auto">You don't have any upcoming or active library passes. Secure your study space now.</p>
-                  <button onClick={() => navigate('/search')} className="bg-[#ffdb4d] hover:bg-[#e6c545] text-black font-semibold rounded-xl px-8 py-3 transition shadow-sm">
-                    Explore Libraries
+              {/* ACTION CARDS ROW */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+                 {/* Current Booking */}
+                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col justify-between shadow-sm">
+                    <div className="flex justify-between items-center mb-6">
+                       <h3 className="font-black text-gray-900 dark:text-white text-lg">Current Booking</h3>
+                       <button onClick={() => setActiveTab('bookings')} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
+                    </div>
+                    <div className="flex gap-4">
+                       <img src="https://images.unsplash.com/photo-1507842217343-583bb7270b66?w=200" alt="Lib" className="w-24 h-28 object-cover rounded-xl border border-gray-200 dark:border-[#222] shadow-sm" />
+                       <div className="flex-1">
+                          <div className="inline-block px-2.5 py-1 bg-[#ffdb4d] text-black text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm">PASS</div>
+                          <h4 className="font-black text-gray-900 dark:text-white text-xl mb-1">Seat 9</h4>
+                          <p className="text-xs font-medium text-gray-500 dark:text-gray-400 leading-tight mb-3">Pragati Study Point, Vijay Nagar</p>
+                          <div className="text-[11px] text-gray-500 dark:text-gray-400 font-bold space-y-1">
+                             <div className="flex items-center gap-1.5"><span className="opacity-70">⏱️</span> 08:00 AM - 10:00 PM</div>
+                             <div className="flex items-center gap-1.5"><span className="opacity-70">📅</span> 27 Sep 2026</div>
+                          </div>
+                       </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 mt-6">
+                       <button className="bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-[#333] text-gray-700 dark:text-gray-300 py-2.5 rounded-xl text-xs font-bold hover:bg-gray-50 dark:hover:bg-[#222] transition shadow-sm">Open Pass</button>
+                       <button className="bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-[#333] text-gray-700 dark:text-gray-300 py-2.5 rounded-xl text-xs font-bold hover:bg-gray-50 dark:hover:bg-[#222] transition shadow-sm">Details</button>
+                    </div>
+                 </div>
+
+                 {/* Upcoming Dues */}
+                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col justify-between shadow-sm">
+                    <div className="flex justify-between items-center mb-6">
+                       <h3 className="font-black text-gray-900 dark:text-white text-lg">Upcoming Dues</h3>
+                       <button onClick={() => setActiveTab('wallet')} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
+                    </div>
+                    <div className="flex items-start gap-4 mb-5">
+                       <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-900/10 border border-rose-100 dark:border-rose-900/30 text-rose-500 flex items-center justify-center text-2xl shrink-0">💳</div>
+                       <div>
+                          <div className="text-3xl font-black text-gray-900 dark:text-white leading-none mb-2">₹800</div>
+                          <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-0.5">Library Membership</h4>
+                          <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-3">Pragati Study Point</p>
+                          <p className="text-[10px] text-rose-500 font-bold uppercase tracking-wider">Due in 2 days • 27 Sep 2026</p>
+                       </div>
+                    </div>
+                    <button onClick={() => setActiveTab('wallet')} className="w-full bg-[#ffdb4d] hover:bg-[#e6c545] text-black py-3 rounded-xl text-sm font-bold transition shadow-sm mt-auto">Pay Now</button>
+                 </div>
+
+                 {/* My Waitlist */}
+                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col justify-between shadow-sm">
+                    <div className="flex justify-between items-center mb-6">
+                       <h3 className="font-black text-gray-900 dark:text-white text-lg">My Waitlist</h3>
+                       <button onClick={() => setActiveTab('waitlists' as any)} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
+                    </div>
+                    <div className="flex items-start gap-4 mb-5">
+                       <div className="w-14 h-14 rounded-2xl bg-amber-50 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-900/30 text-amber-500 flex items-center justify-center text-2xl shrink-0">⏳</div>
+                       <div>
+                          <div className="text-xl font-black text-gray-900 dark:text-white leading-tight mb-2">#5 in queue</div>
+                          <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-0.5">The Study Hub</h4>
+                          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Vijay Nagar, Indore</p>
+                       </div>
+                    </div>
+                    <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-auto">You'll be notified when a seat is available.</p>
+                 </div>
+              </div>
+
+              {/* LIBRARIES ROW */}
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                 {/* My Libraries (for your exams) */}
+                 <div className="lg:col-span-2 space-y-5">
+                    <div className="flex justify-between items-center">
+                       <h2 className="text-xl font-bold text-gray-900 dark:text-white">My Libraries (for your exams)</h2>
+                       <button onClick={() => navigate('/search')} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
+                       {[
+                         {name: 'Pragati Study Point', img: '1507842217343-583bb7270b66', loc: 'Talwandi, Kota', tags: ['JEE', 'NEET'], rating: '4.8'},
+                         {name: 'The Study Hub', img: '1497633762265-9d179a990aa6', loc: 'Vijay Nagar, Indore', tags: ['JEE'], rating: '4.7'},
+                         {name: 'Scholars Point', img: '1512820790803-83ca734da794', loc: 'Rajwada, Indore', tags: ['JEE'], rating: '4.5'},
+                       ].map((lib, i) => (
+                         <div key={i} className="bg-white dark:bg-[#111] rounded-2xl border border-gray-200 dark:border-[#333] overflow-hidden group cursor-pointer hover:border-[#ffdb4d] transition shadow-sm flex flex-col">
+                           <div className="h-32 relative overflow-hidden">
+                             <img src={`https://images.unsplash.com/photo-${lib.img}?q=80&w=400&auto=format&fit=crop`} alt={lib.name} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
+                             <button className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white hover:text-rose-500 transition"><svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clipRule="evenodd" /></svg></button>
+                           </div>
+                           <div className="p-4 flex-1 flex flex-col">
+                             <h3 className="font-bold text-gray-900 dark:text-white text-base truncate mb-1">{lib.name}</h3>
+                             <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate mb-3">📍 {lib.loc}</p>
+                             <div className="flex items-center gap-2 mb-3 flex-wrap">
+                                {lib.tags.map(t => <span key={t} className="px-2 py-0.5 bg-gray-100 dark:bg-[#1a1a1a] text-gray-600 dark:text-gray-300 rounded text-[10px] font-bold border border-gray-200 dark:border-[#333]">{t}</span>)}
+                             </div>
+                             <div className="flex justify-between items-center text-[10px] font-bold mt-auto pt-4 border-t border-gray-100 dark:border-[#222]">
+                                <span className="text-emerald-500 flex items-center gap-1.5"><span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span> Open</span>
+                                <span className="text-gray-500 dark:text-gray-400">8 AM - 10 PM</span>
+                             </div>
+                           </div>
+                         </div>
+                       ))}
+                    </div>
+                 </div>
+
+                 {/* Best Female-Safe Libraries */}
+                 <div className="bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col relative overflow-hidden shadow-sm mt-10 lg:mt-0">
+                    <div className="flex justify-between items-center mb-6 relative z-10">
+                       <h3 className="font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                         <span className="w-7 h-7 rounded-lg bg-black text-[#ffdb4d] flex items-center justify-center text-sm shadow-sm">🛡️</span>
+                         Best Female-Safe Libraries
+                       </h3>
+                       <button className="text-gray-400 hover:text-gray-900 dark:hover:text-white transition"><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg></button>
+                    </div>
+                    <div className="space-y-5 relative z-10 flex-1">
+                       {[
+                         {name: 'The Study Hub', loc: 'Vijay Nagar, Indore', rating: '4.8'},
+                         {name: 'Knowledge Nest', loc: 'LIG Square, Indore', rating: '4.7'},
+                         {name: 'Scholars Point', loc: 'Rajwada, Indore', rating: '4.5'},
+                       ].map((lib, i) => (
+                         <div key={i} className="flex items-center gap-4 group cursor-pointer p-2 -mx-2 hover:bg-black/5 dark:hover:bg-white/5 rounded-xl transition">
+                            <div className="w-7 h-7 rounded-full bg-white dark:bg-black border border-[#ffe699] dark:border-[#4d3d00] flex items-center justify-center text-xs font-black text-gray-900 dark:text-[#ffdb4d] shadow-sm">{i+1}</div>
+                            <div className="flex-1 min-w-0">
+                               <h4 className="font-bold text-sm text-gray-900 dark:text-white truncate group-hover:text-[#d4af37] transition mb-0.5">{lib.name}</h4>
+                               <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate">{lib.loc}</p>
+                            </div>
+                            <div className="text-xs font-bold text-gray-900 dark:text-white flex items-center gap-1">
+                               <span className="text-[#ffdb4d]">★</span> {lib.rating}
+                            </div>
+                         </div>
+                       ))}
+                    </div>
+                 </div>
+              </div>
+
+              {/* BOTTOM THREE COLUMNS */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                 {/* Libraries near you */}
+                 <div className="space-y-4">
+                    <div className="flex justify-between items-center">
+                       <h3 className="font-bold text-gray-900 dark:text-white">Libraries near you</h3>
+                       <button onClick={() => navigate('/search')} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
+                    </div>
+                    <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-4 flex gap-4 h-[300px] overflow-hidden shadow-sm">
+                       <div className="w-1/3 bg-gray-100 dark:bg-[#1a1a1a] rounded-2xl overflow-hidden relative border border-gray-200 dark:border-[#222]">
+                          {/* Fake Map */}
+                          <img src="https://images.unsplash.com/photo-1524661135-423995f22d0b?q=80&w=400&auto=format&fit=crop" alt="Map" className="w-full h-full object-cover opacity-70 grayscale" />
+                          <div className="absolute inset-0 flex items-center justify-center">
+                             <div className="w-8 h-8 rounded-full bg-[#ffdb4d] border-4 border-white dark:border-[#111] shadow-lg flex items-center justify-center text-xs">📍</div>
+                          </div>
+                       </div>
+                       <div className="flex-1 space-y-3 overflow-y-auto pr-1 hide-scrollbar">
+                          {[
+                            {name: 'Pragati Study Point', dist: '0.8 km', status: 'Open'},
+                            {name: 'The Study Hub', dist: '1.2 km', status: 'Open'},
+                            {name: 'Focus Library', dist: '1.5 km', status: 'Open'},
+                            {name: 'Scholars Point', dist: '2.1 km', status: 'Closed'},
+                          ].map((lib, i) => (
+                             <div key={i} className="flex items-start gap-3 p-2.5 hover:bg-gray-50 dark:hover:bg-[#1a1a1a] rounded-xl transition cursor-pointer group">
+                                <div className="w-9 h-9 rounded-xl bg-gray-100 dark:bg-black border border-gray-200 dark:border-[#333] flex items-center justify-center shrink-0 group-hover:border-[#ffdb4d] transition text-sm shadow-sm">🏛️</div>
+                                <div>
+                                   <h4 className="font-bold text-xs text-gray-900 dark:text-white leading-tight mb-1.5">{lib.name}</h4>
+                                   <div className="flex items-center gap-2 text-[10px] font-bold">
+                                      <span className="text-gray-500 dark:text-gray-400">{lib.dist}</span>
+                                      <span className="text-gray-300 dark:text-gray-600">•</span>
+                                      <span className={lib.status === 'Open' ? 'text-emerald-500' : 'text-gray-400'}>{lib.status}</span>
+                                   </div>
+                                </div>
+                             </div>
+                          ))}
+                       </div>
+                    </div>
+                 </div>
+
+                 {/* Recommended for your exams */}
+                 <div className="space-y-4">
+                    <div className="flex justify-between items-center">
+                       <h3 className="font-bold text-gray-900 dark:text-white">Recommended for your exams</h3>
+                       <button onClick={() => navigate('/search')} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
+                    </div>
+                    <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 space-y-4 h-[300px] overflow-y-auto hide-scrollbar shadow-sm">
+                       {[
+                         {name: 'NCERT Corner', desc: 'Best for quick revision', rating: '4.7'},
+                         {name: 'JEE Advanced Section', desc: 'Previous year papers available', rating: '4.6'},
+                         {name: 'Quiet Study Zone', desc: 'Distraction free environment', rating: '4.8'},
+                         {name: 'Mock Test Hub', desc: 'Exam simulated tables', rating: '4.9'},
+                       ].map((lib, i) => (
+                          <div key={i} className="flex items-start gap-4 p-3 hover:bg-gray-50 dark:hover:bg-[#1a1a1a] rounded-2xl transition cursor-pointer group">
+                             <div className="w-11 h-11 rounded-xl bg-gray-100 dark:bg-black border border-gray-200 dark:border-[#333] flex items-center justify-center shrink-0 group-hover:border-[#ffdb4d] transition text-xl shadow-sm">📖</div>
+                             <div className="flex-1 min-w-0">
+                                <h4 className="font-bold text-sm text-gray-900 dark:text-white truncate leading-tight mb-1">{lib.name}</h4>
+                                <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate">{lib.desc}</p>
+                             </div>
+                             <div className="text-xs font-bold text-gray-900 dark:text-white flex items-center gap-1 shrink-0">
+                                <span className="text-[#ffdb4d]">★</span> {lib.rating}
+                             </div>
+                          </div>
+                       ))}
+                    </div>
+                 </div>
+
+                 {/* Quick Actions */}
+                 <div className="space-y-4 md:col-span-2 lg:col-span-1">
+                    <h3 className="font-bold text-gray-900 dark:text-white flex items-center gap-2">
+                       <span className="text-[#d4af37]">⚡</span> Quick Actions
+                    </h3>
+                    <div className="grid grid-cols-2 lg:grid-cols-1 gap-4 lg:h-[300px] overflow-y-auto hide-scrollbar">
+                       <button onClick={() => navigate('/search')} className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] hover:border-[#ffdb4d] dark:hover:border-[#ffdb4d] p-4 sm:p-5 rounded-2xl flex items-center justify-between transition group shadow-sm">
+                          <div className="flex items-center gap-3">
+                             <span className="w-10 h-10 rounded-xl bg-gray-100 dark:bg-[#1a1a1a] flex items-center justify-center group-hover:bg-[#ffdb4d]/20 group-hover:text-[#d4af37] transition text-lg">🔍</span>
+                             <span className="font-bold text-sm text-gray-900 dark:text-white">Find Libraries</span>
+                          </div>
+                          <span className="text-gray-400 group-hover:text-[#d4af37] group-hover:translate-x-1 transition-transform font-black">&rarr;</span>
+                       </button>
+                       <button onClick={() => navigate('/search')} className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] hover:border-[#ffdb4d] dark:hover:border-[#ffdb4d] p-4 sm:p-5 rounded-2xl flex items-center justify-between transition group shadow-sm">
+                          <div className="flex items-center gap-3">
+                             <span className="w-10 h-10 rounded-xl bg-gray-100 dark:bg-[#1a1a1a] flex items-center justify-center group-hover:bg-[#ffdb4d]/20 group-hover:text-[#d4af37] transition text-lg">🎫</span>
+                             <span className="font-bold text-sm text-gray-900 dark:text-white">Book a Seat</span>
+                          </div>
+                          <span className="text-gray-400 group-hover:text-[#d4af37] group-hover:translate-x-1 transition-transform font-black">&rarr;</span>
+                       </button>
+                       <button onClick={() => setActiveTab('wallet')} className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] hover:border-[#ffdb4d] dark:hover:border-[#ffdb4d] p-4 sm:p-5 rounded-2xl flex items-center justify-between transition group shadow-sm">
+                          <div className="flex items-center gap-3">
+                             <span className="w-10 h-10 rounded-xl bg-gray-100 dark:bg-[#1a1a1a] flex items-center justify-center group-hover:bg-[#ffdb4d]/20 group-hover:text-[#d4af37] transition text-lg">💳</span>
+                             <span className="font-bold text-sm text-gray-900 dark:text-white">Pay Dues</span>
+                          </div>
+                          <span className="text-gray-400 group-hover:text-[#d4af37] group-hover:translate-x-1 transition-transform font-black">&rarr;</span>
+                       </button>
+                       <button onClick={() => setActiveTab('waitlists' as any)} className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] hover:border-[#ffdb4d] dark:hover:border-[#ffdb4d] p-4 sm:p-5 rounded-2xl flex items-center justify-between transition group shadow-sm">
+                          <div className="flex items-center gap-3">
+                             <span className="w-10 h-10 rounded-xl bg-gray-100 dark:bg-[#1a1a1a] flex items-center justify-center group-hover:bg-[#ffdb4d]/20 group-hover:text-[#d4af37] transition text-lg">⏳</span>
+                             <span className="font-bold text-sm text-gray-900 dark:text-white">Join Waitlist</span>
+                          </div>
+                          <span className="text-gray-400 group-hover:text-[#d4af37] group-hover:translate-x-1 transition-transform font-black">&rarr;</span>
+                       </button>
+                    </div>
+                 </div>
+              </div>
+            </div>
+          )}
+
+          {/* BOOKINGS TAB (Full Page View) */}
+          {activeTab === 'bookings' && (
+            <div className="space-y-6 animate-fade-in">
+              <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4 border-b border-gray-200 dark:border-white/10 pb-8 relative overflow-hidden">
+                <div className="relative z-10">
+                  <h1 className="text-4xl font-black text-gray-900 dark:text-white mb-2 tracking-tight">My Bookings</h1>
+                  <p className="text-gray-500 dark:text-gray-400 text-sm">Your Memberships and bookings, each with its Pass.</p>
+                </div>
+                <div className="hidden md:block relative z-10">
+                  <p className="font-[Caveat] text-[#d4af37] text-2xl leading-tight text-right rotate-[-5deg]">
+                    Good<br/>Students<br/>Build<br/>Brighter<br/>Futures 💛
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex overflow-x-auto hide-scrollbar gap-2 mb-8 bg-gray-100 dark:bg-transparent dark:border dark:border-white/10 p-1.5 rounded-2xl max-w-2xl mx-auto">
+                {['Upcoming', 'Now', 'Past', 'Cancelled'].map((tab) => (
+                  <button key={tab} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition flex-1 flex items-center justify-center gap-2 ${tab === 'Upcoming' ? 'bg-[#ffdb4d] text-black shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-white/5'}`}>
+                    {tab === 'Upcoming' && <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>}
+                    {tab === 'Now' && <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>}
+                    {tab === 'Past' && <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>}
+                    {tab === 'Cancelled' && <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>}
+                    {tab}
                   </button>
+                ))}
+              </div>
+
+              {bookings.length === -1 ? (
+                <div className="border border-dashed border-gray-300 dark:border-[#444] rounded-3xl p-16 text-center max-w-4xl mx-auto">
+                   <div className="relative inline-block mb-6">
+                     <div className="w-24 h-24 bg-gray-100 dark:bg-[#1a1a1a] rounded-2xl border border-gray-200 dark:border-white/10 flex items-center justify-center text-4xl shadow-inner">
+                       📅
+                     </div>
+                     <div className="absolute -bottom-3 -right-3 bg-[#ffdb4d] text-black w-10 h-10 rounded-full flex items-center justify-center text-lg shadow-lg border-2 border-white dark:border-[#0a0a0a]">
+                       🎟️
+                     </div>
+                   </div>
+                   <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">No upcoming bookings</h2>
+                   <p className="text-gray-500 dark:text-gray-400 mb-8">Find a library and book a seat to get started.</p>
+                   <button onClick={() => navigate('/search')} className="bg-[#ffdb4d] hover:bg-[#e6c545] text-black font-bold rounded-xl px-8 py-3 transition shadow-sm inline-flex items-center gap-2">
+                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                     Book Another Seat
+                   </button>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {bookings.map((booking: any) => {
-                    const isPassed = new Date(booking.end_time) < new Date();
-                    const isActive = booking.status === 'CONFIRMED' && !isPassed;
-                    
-                    return (
-                      <div key={booking.booking_id} className={`bg-white rounded-3xl p-6 border ${isActive ? 'border-[#ffdb4d] shadow-sm' : 'border-gray-200'} relative overflow-hidden group`}>
-                        {isActive && <div className="absolute top-0 right-0 w-16 h-16 bg-[#ffdb4d] opacity-10 rounded-bl-full"></div>}
-                        
-                        <div className="flex justify-between items-start mb-4">
-                          <div>
-                            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider mb-2 ${
-                              booking.status === 'CONFIRMED' ? 'bg-emerald-100 text-emerald-700' :
-                              booking.status === 'PENDING' ? 'bg-amber-100 text-amber-700' :
-                              booking.status === 'CANCELLED' ? 'bg-rose-100 text-rose-700' :
-                              'bg-gray-100 text-gray-600'
-                            }`}>
-                              {booking.status === 'CONFIRMED' ? '✨ Confirmed' : booking.status}
-                            </span>
-                            <h3 className="text-lg font-black text-gray-900 leading-tight">{booking.library_name || 'Library'}</h3>
-                          </div>
+                <div className="grid grid-cols-1 gap-6 max-w-4xl mx-auto">
+                  <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 shadow-sm flex flex-col md:flex-row gap-6">
+                    <div className="w-full md:w-32 h-32 bg-gray-100 dark:bg-black rounded-2xl border border-gray-200 dark:border-[#333] flex items-center justify-center overflow-hidden shrink-0">
+                       <img src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=BOOKING_12345&color=${resolvedTheme === 'dark' ? 'ffffff' : '000000'}&bgcolor=${resolvedTheme === 'dark' ? '000000' : 'ffffff'}`} alt="QR Code" className="w-24 h-24" />
+                    </div>
+                    <div className="flex-1">
+                      <div className="flex justify-between items-start mb-2">
+                        <div>
+                          <div className="inline-block px-2.5 py-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm">ACTIVE NOW</div>
+                          <h3 className="text-2xl font-black text-gray-900 dark:text-white">Seat 9 <span className="text-gray-400 text-lg">· Pragati Study Point</span></h3>
                         </div>
-
-                        <div className="space-y-3 mb-6 bg-gray-50 rounded-2xl p-4 border border-gray-100">
-                          <div className="flex justify-between items-center text-sm">
-                            <span className="text-gray-500 font-medium">Pass Type</span>
-                            <span className="font-bold text-gray-900">{booking.pass_type}</span>
-                          </div>
-                          <div className="flex justify-between items-center text-sm">
-                            <span className="text-gray-500 font-medium">Desk Code</span>
-                            <span className="font-black text-gray-900 bg-white border border-gray-200 px-2 py-0.5 rounded">{booking.seat_code || 'TBD'}</span>
-                          </div>
-                          <div className="flex justify-between items-center text-sm">
-                            <span className="text-gray-500 font-medium">Time</span>
-                            <span className="font-bold text-gray-900">{formatTime(booking.start_time)} - {formatTime(booking.end_time)}</span>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-3">
-                          <button 
-                            onClick={() => { setSelectedBooking(booking); setShowTimelineModal(true); }}
-                            className="py-2.5 rounded-xl border border-gray-200 text-sm font-bold text-gray-700 hover:bg-gray-50 transition"
-                          >
-                            View Timeline
-                          </button>
-                          <button 
-                            onClick={() => { setSelectedBooking(booking); setShowExtensionModal(true); }}
-                            disabled={!isActive || booking.pass_type === 'MONTHLY'}
-                            className={`py-2.5 rounded-xl text-sm font-bold transition ${
-                              (!isActive || booking.pass_type === 'MONTHLY') 
-                                ? 'bg-gray-100 text-gray-400 cursor-not-allowed' 
-                                : 'bg-gray-900 text-white hover:bg-black shadow-sm'
-                            }`}
-                          >
-                            Extend Time
-                          </button>
+                        <div className="text-right">
+                          <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1">Time Left</p>
+                          <p className="text-xl font-black text-[#d4af37]">02:45</p>
                         </div>
                       </div>
-                    );
-                  })}
+                      <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">Today, 08:00 AM - 10:00 PM</p>
+                      
+                      <div className="flex flex-wrap gap-3">
+                        <button className="bg-[#ffdb4d] hover:bg-[#e6c545] text-black px-6 py-2.5 rounded-xl text-sm font-bold shadow-sm transition">
+                          View Pass
+                        </button>
+                        <button className="bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-[#333] hover:border-gray-300 dark:hover:border-[#555] text-gray-700 dark:text-gray-300 px-6 py-2.5 rounded-xl text-sm font-bold shadow-sm transition">
+                          Extend Stay
+                        </button>
+                        <button className="bg-rose-50 dark:bg-rose-900/10 border border-rose-100 dark:border-rose-900/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/30 px-6 py-2.5 rounded-xl text-sm font-bold shadow-sm transition ml-auto">
+                          Vacate Seat
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                  
+                  <div className="flex justify-center mt-4">
+                     <button onClick={() => navigate('/search')} className="text-gray-500 hover:text-gray-900 dark:hover:text-white font-bold text-sm underline transition flex items-center gap-2">
+                       + Book Another Seat
+                     </button>
+                  </div>
                 </div>
               )}
+
+              <div className="mt-8 border border-[#d4af37]/30 bg-[#ffdb4d]/5 rounded-2xl p-4 flex items-center gap-4 max-w-md mx-auto md:mx-0">
+                 <img src={profile.avatar_url} alt="Avatar" className="w-12 h-12 rounded-full border-2 border-[#d4af37] bg-white" />
+                 <div>
+                    <h3 className="text-[10px] font-bold text-[#d4af37] tracking-widest uppercase mb-0.5">STUDENT · {profile.full_name}</h3>
+                    <p className="text-xs text-gray-700 dark:text-gray-300">Every booking and Membership,<br/>with its Pass and what is left to pay.</p>
+                 </div>
+              </div>
+
+            </div>
+          )}
+
+          {/* WAITLISTS TAB */}
+          {activeTab === 'waitlists' && (
+            <div className="space-y-6 animate-fade-in">
+              <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4 border-b border-gray-200 dark:border-white/10 pb-8 relative overflow-hidden">
+                <div className="relative z-10">
+                  <h1 className="text-4xl font-black text-gray-900 dark:text-white mb-2 tracking-tight">My Waitlists</h1>
+                  <p className="text-gray-500 dark:text-gray-400 text-sm">Get notified when seats are available in your preferred libraries.</p>
+                </div>
+                <div className="hidden md:block relative z-10">
+                  <p className="font-[Caveat] text-[#d4af37] text-2xl leading-tight text-right rotate-[-5deg]">
+                    Good<br/>Students<br/>Build<br/>Brighter<br/>Futures 💛
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex overflow-x-auto hide-scrollbar gap-3 mb-8 max-w-4xl pb-2">
+                {['Active (3)', 'Notified (2)', 'Joined (1)', 'Cancelled (1)'].map((tab) => (
+                  <button key={tab} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 border ${tab === 'Active (3)' ? 'bg-[#ffdb4d] text-black border-[#ffdb4d] shadow-sm' : 'bg-white dark:bg-transparent text-gray-600 dark:text-gray-400 border-gray-200 dark:border-[#333] hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-white/5'}`}>
+                    {tab}
+                  </button>
+                ))}
+              </div>
+
+              {mockWaitlists.length === 0 ? (
+                <div className="border border-dashed border-gray-300 dark:border-[#444] rounded-3xl p-16 text-center max-w-4xl mx-auto">
+                   <div className="relative inline-block mb-6 text-6xl">⏳</div>
+                   <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">No active waitlists</h2>
+                   <p className="text-gray-500 dark:text-gray-400 mb-8">You are not currently in line for any libraries.</p>
+                </div>
+              ) : (
+                <div className="space-y-4 max-w-4xl">
+                  {mockWaitlists.map((wl) => (
+                    <div key={wl.id} className="bg-white dark:bg-transparent border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex flex-col md:flex-row gap-6 hover:border-gray-300 dark:hover:border-[#555] transition">
+                      <div className="w-full md:w-56 h-36 rounded-2xl overflow-hidden shrink-0">
+                        <img src={wl.img} alt={wl.name} className="w-full h-full object-cover transition-transform hover:scale-105 duration-500" />
+                      </div>
+                      <div className="flex-1 flex flex-col justify-between">
+                         <div className="flex justify-between items-start">
+                           <div>
+                             <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-1.5">{wl.name}</h3>
+                             <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-1.5 mb-3">
+                               📍 {wl.location}
+                             </p>
+                             <div className="flex items-center gap-2.5 mb-4 flex-wrap">
+                               {wl.tags.map(t => (
+                                 <span key={t} className="px-2.5 py-1 border border-gray-100 dark:border-[#333] rounded-lg text-[10px] font-bold text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-transparent">{t}</span>
+                               ))}
+                             </div>
+                           </div>
+                           <div className="bg-[#ffdb4d] text-black px-3 py-1.5 rounded-lg text-xs font-black whitespace-nowrap shadow-sm">
+                             {wl.pos === 5 ? '#5 in queue' : wl.pos === 2 ? '#2 in queue' : '#8 in queue'}
+                           </div>
+                         </div>
+                         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mt-2 pt-4 border-t border-gray-100 dark:border-[#222] gap-4 sm:gap-0">
+                           <span className="text-xs font-semibold text-gray-400 dark:text-gray-500">Added on {wl.date}</span>
+                           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full sm:w-auto">
+                              <span className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5">⏱️ Estimated wait time: <strong className="text-gray-900 dark:text-white">{wl.est}</strong></span>
+                              <div className="flex items-center gap-2 ml-auto sm:ml-0">
+                                <button className="border-2 border-[#ffdb4d] bg-[#ffdb4d]/10 text-[#d4af37] dark:text-[#ffdb4d] hover:bg-[#ffdb4d] hover:text-black px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2">
+                                  🔔 Notify Me
+                                </button>
+                                <button className="w-10 h-10 rounded-xl border border-gray-200 dark:border-[#333] flex items-center justify-center text-gray-500 hover:bg-gray-100 dark:hover:bg-[#222] transition">
+                                  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"/></svg>
+                                </button>
+                              </div>
+                           </div>
+                         </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Bottom Card */}
+              <div className="mt-8 bg-gray-50 dark:bg-black border border-gray-200 dark:border-[#222] rounded-3xl p-6 sm:p-8 max-w-4xl flex flex-col sm:flex-row items-center gap-6 overflow-hidden relative shadow-sm">
+                 <div className="absolute top-0 right-0 w-64 h-full bg-gradient-to-l from-[#ffdb4d]/10 to-transparent pointer-events-none"></div>
+                 <div className="w-16 h-16 sm:w-20 sm:h-20 shrink-0 relative">
+                    <svg className="w-full h-full text-[#d4af37]" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    <div className="absolute bottom-1 right-1 bg-[#ffdb4d] text-black w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold border-2 border-gray-50 dark:border-black shadow-sm">
+                      +
+                    </div>
+                 </div>
+                 <div className="text-center sm:text-left flex-1 relative z-10">
+                    <h3 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white mb-1.5">Add more libraries to waitlist</h3>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 mb-5 sm:mb-0">Join the waitlist to get notified when seats are available.</p>
+                 </div>
+                 <button onClick={() => navigate('/search')} className="w-full sm:w-auto bg-[#ffdb4d] text-black px-6 py-3 rounded-xl font-bold text-sm hover:bg-[#e6c545] transition flex justify-center items-center gap-2 shadow-sm relative z-10">
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                    Browse Libraries
+                 </button>
+              </div>
+
             </div>
           )}
 
@@ -711,103 +1163,386 @@ export default function StudentDashboardPage() {
             </div>
           )}
 
-          {/* CIRCULATION TAB */}
-          {activeTab === 'books' && (
-            <div className="space-y-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-2">Borrowed Materials</h2>
-              
-              {loading ? (
-                <div className="py-20 flex justify-center"><div className="w-8 h-8 border-4 border-gray-200 border-t-gray-900 rounded-full animate-spin"></div></div>
-              ) : bookLoans.length === 0 ? (
-                <div className="bg-white rounded-3xl p-10 text-center border border-gray-100 shadow-sm">
-                  <div className="text-5xl mb-4">📚</div>
-                  <h3 className="text-lg font-bold text-gray-900 mb-2">No Books Borrowed</h3>
-                  <p className="text-sm text-gray-500 max-w-sm mx-auto">You haven't checked out any books or laptops from the library circulation desk.</p>
+          {/* PAYMENTS TAB */}
+          {activeTab === 'wallet' && (
+            <div className="space-y-6 animate-fade-in">
+              <div className="flex flex-col md:flex-row md:items-start justify-between mb-8 gap-4 border-b border-gray-200 dark:border-white/10 pb-8 relative overflow-hidden">
+                <div className="relative z-10">
+                  <h1 className="text-4xl font-black text-gray-900 dark:text-white mb-2 tracking-tight">Payments</h1>
+                  <p className="text-gray-500 dark:text-gray-400 text-sm">View your past transactions and dues.</p>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {bookLoans.map((loan: any) => {
-                    const isOverdue = loan.status === 'OVERDUE' || (loan.status === 'ISSUED' && new Date(loan.due_at) < new Date());
-                    
-                    return (
-                      <div key={loan.loan_id} className={`bg-white rounded-3xl p-5 border ${isOverdue ? 'border-rose-300 bg-rose-50/30' : 'border-gray-100'} shadow-sm`}>
-                        <div className="flex justify-between items-start mb-3">
-                          <h3 className="text-base font-bold text-gray-900">{loan.title}</h3>
-                          <span className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${
-                            isOverdue ? 'bg-rose-100 text-rose-700' : 
-                            loan.status === 'RETURNED' ? 'bg-gray-100 text-gray-500' : 
-                            'bg-emerald-100 text-emerald-700'
-                          }`}>
-                            {isOverdue ? 'OVERDUE' : loan.status}
-                          </span>
-                        </div>
-                        
-                        <p className="text-sm text-gray-500 mb-4 font-medium">{loan.library_name}</p>
-                        
-                        <div className="bg-gray-50 rounded-xl p-3 border border-gray-100 space-y-2">
-                          <div className="flex justify-between text-sm">
-                            <span className="text-gray-500">Issued</span>
-                            <span className="font-semibold text-gray-900">{formatDate(loan.issued_at)}</span>
-                          </div>
-                          <div className="flex justify-between text-sm">
-                            <span className="text-gray-500">Due Date</span>
-                            <span className={`font-bold ${isOverdue ? 'text-rose-600' : 'text-gray-900'}`}>{formatDate(loan.due_at)}</span>
-                          </div>
-                          {loan.returned_at && (
-                            <div className="flex justify-between text-sm">
-                              <span className="text-gray-500">Returned</span>
-                              <span className="font-semibold text-gray-900">{formatDate(loan.returned_at)}</span>
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center gap-3 mb-6 max-w-4xl">
+                 <div className="flex-1 relative w-full">
+                    <svg className="w-5 h-5 absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                    <input type="text" placeholder="Search by library, booking code..." className="w-full bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-900 dark:text-white rounded-xl pl-12 pr-4 py-3 text-sm focus:outline-none focus:border-[#ffdb4d] transition shadow-sm" />
+                 </div>
+                 <button className="w-full sm:w-auto bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-700 dark:text-gray-300 px-6 py-3 rounded-xl flex items-center justify-center gap-2 hover:bg-gray-50 dark:hover:bg-[#222] transition shadow-sm font-bold text-sm">
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" /></svg>
+                    Filter
+                 </button>
+              </div>
+
+              <div className="bg-white dark:bg-transparent border border-gray-200 dark:border-[#333] rounded-2xl overflow-x-auto max-w-4xl shadow-sm">
+                <table className="w-full text-left border-collapse min-w-[600px]">
+                  <thead>
+                    <tr className="border-b border-gray-200 dark:border-[#333] text-[10px] uppercase tracking-wider text-gray-400 font-bold bg-gray-50 dark:bg-black/20">
+                      <th className="p-5">Date</th>
+                      <th className="p-5">Description</th>
+                      <th className="p-5">Library</th>
+                      <th className="p-5">Amount</th>
+                      <th className="p-5">Status</th>
+                      <th className="p-5 text-center">Receipt</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100 dark:divide-[#222]">
+                    {mockPayments.map(pay => (
+                      <tr key={pay.id} className="hover:bg-gray-50 dark:hover:bg-[#111] transition group">
+                        <td className="p-5 text-sm text-gray-600 dark:text-gray-400 font-medium">{pay.date}</td>
+                        <td className="p-5 text-sm font-bold text-gray-900 dark:text-white">{pay.desc}</td>
+                        <td className="p-5 text-sm text-gray-600 dark:text-gray-400 font-medium">{pay.library}</td>
+                        <td className="p-5 text-sm font-bold text-gray-900 dark:text-white">{pay.amount}</td>
+                        <td className="p-5 text-sm">
+                           <span className={`flex items-center gap-1.5 font-bold text-[11px] uppercase tracking-wider ${pay.status === 'Paid' ? 'text-emerald-500' : 'text-rose-500'}`}>
+                             <span className={`w-1.5 h-1.5 rounded-full ${pay.status === 'Paid' ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+                             {pay.status}
+                           </span>
+                        </td>
+                        <td className="p-5 text-center">
+                           <button className="text-gray-400 hover:text-[#d4af37] transition p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-[#222]">
+                              <svg className="w-5 h-5 mx-auto" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" /></svg>
+                           </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="flex justify-center max-w-4xl mt-6">
+                <div className="flex items-center gap-2">
+                   <button className="w-8 h-8 rounded-lg border border-gray-200 dark:border-[#333] flex items-center justify-center text-gray-400 hover:bg-gray-50 dark:hover:bg-[#222] transition">
+                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" /></svg>
+                   </button>
+                   <button className="w-8 h-8 rounded-lg bg-[#ffdb4d] text-black font-bold text-xs flex items-center justify-center shadow-sm">1</button>
+                   <button className="w-8 h-8 rounded-lg border border-gray-200 dark:border-[#333] text-gray-600 dark:text-gray-400 font-bold text-xs flex items-center justify-center hover:bg-gray-50 dark:hover:bg-[#222] transition">2</button>
+                   <button className="w-8 h-8 rounded-lg border border-gray-200 dark:border-[#333] text-gray-600 dark:text-gray-400 font-bold text-xs flex items-center justify-center hover:bg-gray-50 dark:hover:bg-[#222] transition">3</button>
+                   <span className="text-gray-400 font-bold px-1">...</span>
+                   <button className="w-8 h-8 rounded-lg border border-gray-200 dark:border-[#333] text-gray-600 dark:text-gray-400 font-bold text-xs flex items-center justify-center hover:bg-gray-50 dark:hover:bg-[#222] transition">8</button>
+                   <button className="w-8 h-8 rounded-lg border border-gray-200 dark:border-[#333] flex items-center justify-center text-gray-400 hover:bg-gray-50 dark:hover:bg-[#222] transition">
+                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                   </button>
                 </div>
-              )}
+              </div>
             </div>
           )}
 
           {/* COMPLAINTS TAB */}
           {activeTab === 'complaints' && (
-            <div className="space-y-6">
-              <h2 className="text-xl font-bold text-gray-900 mb-2">Support Tickets</h2>
-              
-              {loading ? (
-                <div className="py-20 flex justify-center"><div className="w-8 h-8 border-4 border-gray-200 border-t-gray-900 rounded-full animate-spin"></div></div>
-              ) : complaints.length === 0 ? (
-                <div className="bg-white rounded-3xl p-10 text-center border border-gray-100 shadow-sm">
-                  <div className="text-5xl mb-4">💬</div>
-                  <h3 className="text-lg font-bold text-gray-900 mb-2">No Support Tickets</h3>
-                  <p className="text-sm text-gray-500 max-w-sm mx-auto">You haven't reported any issues. If you need help, you can report issues directly from the library page.</p>
+            <div className="space-y-6 animate-fade-in">
+              <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4 border-b border-gray-200 dark:border-white/10 pb-8 relative overflow-hidden">
+                <div className="relative z-10">
+                  <h1 className="text-4xl font-black text-gray-900 dark:text-white mb-2 tracking-tight">Support Requests</h1>
+                  <p className="text-gray-500 dark:text-gray-400 text-sm">Raise and track your requests and issues with libraries.</p>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {complaints.map((comp: any) => (
-                    <div key={comp.id} className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm">
-                      <div className="flex justify-between items-start mb-3">
-                        <span className="px-2 py-1 bg-gray-100 rounded text-[10px] font-bold text-gray-600 uppercase tracking-wider">
-                          {comp.category || 'General'}
-                        </span>
-                        <span className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${
-                          comp.status === 'RESOLVED' ? 'bg-emerald-100 text-emerald-700' : 
-                          comp.status === 'IN_PROGRESS' ? 'bg-amber-100 text-amber-700' : 
-                          'bg-rose-100 text-rose-700'
-                        }`}>
-                          {comp.status || 'PENDING'}
-                        </span>
-                      </div>
-                      
-                      <h3 className="text-base font-bold text-gray-900 mb-1">{comp.subject}</h3>
-                      <p className="text-sm text-gray-500 mb-4 line-clamp-2">{comp.description}</p>
-                      
-                      <div className="text-xs font-semibold text-gray-400">
-                        {formatDate(comp.created_at)}
-                      </div>
+                <div className="relative z-10">
+                  <button onClick={() => setShowComplaintModal(true)} className="bg-[#ffdb4d] text-black px-6 py-3 rounded-xl text-sm font-bold shadow-sm hover:bg-[#e6c545] transition flex items-center gap-2">
+                     <span className="text-lg font-black leading-none">+</span> Raise a Request
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-4 max-w-4xl">
+                 {myComplaints.length === 0 ? (
+                    <div className="text-center py-10 text-gray-500 dark:text-gray-400">
+                      No support requests found.
                     </div>
-                  ))}
+                 ) : (
+                   myComplaints.map(comp => (
+                      <div key={comp.id} className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex items-start gap-5 hover:border-gray-300 dark:hover:border-[#555] transition cursor-pointer group shadow-sm hover:shadow-md">
+                         <div className="flex-1">
+                            <div className="flex items-center gap-2 mb-2">
+                               <span className={`px-2.5 py-1 rounded-md uppercase text-[9px] font-black tracking-wider text-white dark:text-black ${
+                                 comp.status === 'PENDING' ? 'bg-amber-500' :
+                                 comp.status === 'UNDER_REVIEW' ? 'bg-blue-500' :
+                                 comp.status === 'RESOLVED' ? 'bg-emerald-500' : 'bg-gray-500'
+                               }`}>
+                                 {comp.status.replace('_', ' ')}
+                               </span>
+                               <span className={`px-2.5 py-1 rounded-md uppercase text-[9px] font-black tracking-wider text-white dark:text-black ${
+                                 comp.priority === 'URGENT' ? 'bg-rose-500' :
+                                 comp.priority === 'HIGH' ? 'bg-amber-500' : 'bg-slate-500'
+                               }`}>
+                                 {comp.priority}
+                               </span>
+                            </div>
+                            <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-1.5 group-hover:text-[#d4af37] transition">{comp.category}</h3>
+                            <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">{comp.description}</p>
+                            
+                            {comp.owner_resolution_notes && (
+                              <div className="bg-gray-50 dark:bg-[#1a1a1a] p-3 rounded-xl mb-4 border border-gray-100 dark:border-[#222]">
+                                <p className="text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">Reply from Library:</p>
+                                <p className="text-xs text-gray-600 dark:text-gray-400">{comp.owner_resolution_notes}</p>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-4 text-[11px] font-bold text-gray-500 dark:text-gray-500">
+                               <span className="flex items-center gap-1.5"><span className="opacity-70">🏢</span> {comp.library_name || 'System'}</span>
+                               <span className="flex items-center gap-1.5"><span className="opacity-70">⏱️</span> {new Date(comp.created_at).toLocaleDateString()}</span>
+                               <span className="flex items-center gap-1.5"><span className="opacity-70">🏷️</span> ID: {comp.ticket_code}</span>
+                            </div>
+                         </div>
+                      </div>
+                   ))
+                 )}
+              </div>
+
+              {/* COMPLAINT CREATE MODAL */}
+              {showComplaintModal && (
+                <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+                  <div className="bg-white dark:bg-[#0a0a0a] rounded-3xl p-6 max-w-md w-full shadow-2xl border border-gray-200 dark:border-[#333]">
+                    <div className="flex justify-between items-center mb-6">
+                      <h3 className="text-xl font-bold text-gray-900 dark:text-white">Raise Support Request</h3>
+                      <button onClick={() => setShowComplaintModal(false)} className="text-gray-400 hover:text-gray-900 dark:hover:text-white transition">✕</button>
+                    </div>
+                    
+                    <form onSubmit={handleCreateComplaint} className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">Library *</label>
+                        <select 
+                          required
+                          value={complaintForm.libraryId}
+                          onChange={e => setComplaintForm({...complaintForm, libraryId: e.target.value})}
+                          className="w-full bg-gray-50 dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-xl px-4 py-3 text-sm text-gray-900 dark:text-white"
+                        >
+                          <option value="">Select a library...</option>
+                          {/* Map unique libraries from bookings */}
+                          {Array.from(new Map(bookings.map(b => [b.library_id || b.library_name, b])).values()).map((b: any) => (
+                            <option key={b.library_id || b.id} value={b.library_id || b.id}>
+                              {b.library_name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-4">
+                        <div>
+                          <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">Category *</label>
+                          <select 
+                            value={complaintForm.category}
+                            onChange={e => setComplaintForm({...complaintForm, category: e.target.value})}
+                            className="w-full bg-gray-50 dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-xl px-4 py-3 text-sm text-gray-900 dark:text-white"
+                          >
+                            <option value="FACILITY">Facility / Maintenance</option>
+                            <option value="STAFF">Staff Behavior</option>
+                            <option value="NOISE">Noise Level</option>
+                            <option value="WIFI">Internet / WiFi</option>
+                            <option value="OTHER">Other Request</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">Priority</label>
+                          <select 
+                            value={complaintForm.priority}
+                            onChange={e => setComplaintForm({...complaintForm, priority: e.target.value})}
+                            className="w-full bg-gray-50 dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-xl px-4 py-3 text-sm text-gray-900 dark:text-white"
+                          >
+                            <option value="NORMAL">Normal</option>
+                            <option value="HIGH">High</option>
+                            <option value="URGENT">Urgent</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1.5">Describe your issue / request *</label>
+                        <textarea 
+                          required
+                          rows={4}
+                          value={complaintForm.description}
+                          onChange={e => setComplaintForm({...complaintForm, description: e.target.value})}
+                          placeholder="Please provide details so the library admin can help you..."
+                          className="w-full bg-gray-50 dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-xl px-4 py-3 text-sm text-gray-900 dark:text-white resize-none"
+                        ></textarea>
+                      </div>
+
+                      <div className="pt-2 flex gap-3">
+                        <button type="button" onClick={() => setShowComplaintModal(false)} className="flex-1 py-3 rounded-xl border border-gray-200 dark:border-[#333] text-gray-600 dark:text-gray-300 font-bold text-sm">
+                          Cancel
+                        </button>
+                        <button type="submit" disabled={complaintSubmitting} className="flex-1 py-3 rounded-xl bg-[#ffdb4d] text-black font-bold shadow-sm hover:bg-[#e6c545] transition disabled:opacity-50">
+                          {complaintSubmitting ? 'Submitting...' : 'Submit Request'}
+                        </button>
+                      </div>
+                    </form>
+                  </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* BOOKS TAB */}
+          {activeTab === 'books' && (
+            <div className="space-y-8 animate-fade-in">
+              <div className="border-b border-gray-200 dark:border-white/10 pb-6">
+                <h1 className="text-4xl font-black text-gray-900 dark:text-white mb-2 tracking-tight">My Books</h1>
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Track your issued books and reading history.</p>
+              </div>
+
+              <div className="flex overflow-x-auto hide-scrollbar gap-3 pb-2">
+                {['Currently Issued (2)', 'Reading History', 'Reserved (1)', 'Fines (0)'].map((tab) => (
+                  <button key={tab} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center border whitespace-nowrap ${tab === 'Currently Issued (2)' ? 'bg-[#ffdb4d] text-black border-[#ffdb4d] shadow-sm' : 'bg-white dark:bg-transparent text-gray-600 dark:text-gray-400 border-gray-200 dark:border-[#333] hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-white/5'}`}>
+                    {tab}
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                 <div className="flex items-center justify-between mb-5 max-w-4xl">
+                    <h2 className="text-2xl font-bold text-gray-900 dark:text-white">My Loans</h2>
+                    <button className="text-[#d4af37] font-bold text-sm flex items-center gap-1 hover:underline transition">View All <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg></button>
+                 </div>
+                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5 max-w-4xl">
+                    {mockBooksLoan.map(loan => (
+                      <div key={loan.id} className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col sm:flex-row gap-6 items-start shadow-sm hover:shadow-md transition">
+                         <div className="w-28 shrink-0 rounded-xl overflow-hidden shadow-md border border-gray-200 dark:border-[#222]">
+                            <img src={loan.img} alt={loan.title} className="w-full h-auto object-cover" />
+                         </div>
+                         <div className="flex-1 w-full">
+                            <div className="flex justify-between items-start mb-3">
+                               <div>
+                                 <h3 className="text-xl font-bold text-gray-900 dark:text-white leading-tight mb-1">{loan.title}</h3>
+                                 <p className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2.5">{loan.author}</p>
+                                 <p className="text-xs text-gray-400 flex items-center gap-1.5 font-medium">📍 {loan.lib}</p>
+                               </div>
+                               <span className="border border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400 px-3 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-wider whitespace-nowrap flex items-center gap-1.5 shadow-sm">
+                                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg> On loan
+                               </span>
+                            </div>
+                            <div className="grid grid-cols-3 gap-2 mt-5 pt-5 border-t border-gray-100 dark:border-[#222]">
+                               <div>
+                                  <p className="text-[10px] uppercase tracking-wider text-gray-400 font-bold mb-1.5">Borrowed</p>
+                                  <p className="text-sm font-bold text-gray-900 dark:text-white">{loan.borrowed}</p>
+                               </div>
+                               <div>
+                                  <p className="text-[10px] uppercase tracking-wider text-gray-400 font-bold mb-1.5">Due back</p>
+                                  <p className="text-sm font-bold text-gray-900 dark:text-white">{loan.due}</p>
+                               </div>
+                               <div className="text-right">
+                                  <p className="text-[10px] uppercase tracking-wider text-gray-400 font-bold mb-1.5">Days left</p>
+                                  <p className="text-sm font-black text-[#d4af37]">{loan.daysLeft} days</p>
+                               </div>
+                            </div>
+                         </div>
+                      </div>
+                    ))}
+                 </div>
+              </div>
+
+              <div className="mt-14 max-w-4xl">
+                 <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Books at your libraries</h2>
+                 <p className="text-gray-500 dark:text-gray-400 text-sm mb-8">Search and explore books available at your active libraries.</p>
+                 
+                 <div className="flex flex-col sm:flex-row items-center gap-4 mb-6">
+                    <div className="flex-1 relative w-full">
+                       <svg className="w-5 h-5 absolute left-4 top-1/2 -translate-y-1/2 text-[#d4af37]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                       <input type="text" placeholder="Search books by title or author..." className="w-full bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-900 dark:text-white rounded-xl pl-12 pr-4 py-3.5 text-sm font-medium focus:outline-none focus:border-[#ffdb4d] transition shadow-sm" />
+                    </div>
+                    <div className="relative w-full sm:w-auto min-w-[200px]">
+                       <select className="w-full bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-900 dark:text-white rounded-xl px-4 py-3.5 text-sm font-bold focus:outline-none focus:border-[#ffdb4d] appearance-none shadow-sm transition">
+                          <option>All categories</option>
+                          <option>History</option>
+                          <option>Economics</option>
+                          <option>Polity</option>
+                       </select>
+                       <svg className="w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
+                    </div>
+                 </div>
+
+                 <div className="flex items-center gap-3 mb-6 overflow-x-auto hide-scrollbar pb-2">
+                    <button className="flex items-center gap-2 bg-[#ffdb4d] text-black px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm whitespace-nowrap border border-[#ffdb4d]">
+                       Pragati Study Point <span className="bg-black/10 text-black px-2 py-0.5 rounded-md text-xs font-black">128</span>
+                    </button>
+                    <button className="flex items-center gap-2 bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white px-5 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition">
+                       The Study Hub <span className="bg-gray-100 dark:bg-[#222] px-2 py-0.5 rounded-md text-xs font-black">96</span>
+                    </button>
+                    <button className="flex items-center gap-2 bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white px-5 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition">
+                       Scholars Point <span className="bg-gray-100 dark:bg-[#222] px-2 py-0.5 rounded-md text-xs font-black">64</span>
+                    </button>
+                    <button className="w-10 h-10 shrink-0 bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-xl flex items-center justify-center text-gray-400 hover:text-[#d4af37] transition">
+                       <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
+                    </button>
+                 </div>
+
+                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 mb-6 flex flex-col sm:flex-row justify-between items-center gap-5 shadow-sm">
+                    <div className="flex items-center gap-5 w-full sm:w-auto">
+                       <img src="https://images.unsplash.com/photo-1507842217343-583bb7270b66?w=200" alt="Library" className="w-24 h-16 object-cover rounded-xl border border-gray-200 dark:border-[#222]" />
+                       <div>
+                          <h3 className="text-lg font-bold text-gray-900 dark:text-white leading-tight mb-1">Pragati Study Point</h3>
+                          <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5 mb-2 font-medium">📍 Talwandi, Kota</p>
+                          <div className="flex items-center text-[10px] font-bold text-gray-500 dark:text-gray-400 gap-1.5 uppercase tracking-wider">
+                             <span className="text-emerald-500 flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Open now</span>
+                             <span>•</span>
+                             <span>8:00 AM - 10:00 PM</span>
+                          </div>
+                       </div>
+                    </div>
+                    <button className="border-2 border-[#ffdb4d] text-black dark:text-[#ffdb4d] hover:bg-[#ffdb4d] hover:text-black dark:hover:text-black px-6 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition whitespace-nowrap w-full sm:w-auto shadow-sm">
+                       View Library Details <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
+                    </button>
+                 </div>
+
+                 <div className="bg-white dark:bg-transparent border border-gray-200 dark:border-[#333] rounded-3xl overflow-hidden shadow-sm">
+                    <table className="w-full text-left border-collapse">
+                      <thead>
+                        <tr className="border-b border-gray-200 dark:border-[#333] text-[10px] uppercase tracking-wider text-gray-400 font-bold bg-gray-50 dark:bg-black/20">
+                          <th className="p-5">Title</th>
+                          <th className="p-5">Category</th>
+                          <th className="p-5 text-center">Free Copies</th>
+                          <th className="p-5 text-center">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100 dark:divide-[#222]">
+                        {mockCatalog.map(book => (
+                          <tr key={book.id} className="hover:bg-gray-50 dark:hover:bg-[#111] transition group">
+                            <td className="p-5">
+                               <p className="text-sm font-bold text-gray-900 dark:text-white mb-1">{book.title}</p>
+                               <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{book.author}</p>
+                            </td>
+                            <td className="p-5 text-xs font-bold text-gray-600 dark:text-gray-400">{book.cat}</td>
+                            <td className="p-5 text-center text-sm font-black text-gray-900 dark:text-white">{book.free}</td>
+                            <td className="p-5 text-center">
+                               <button className="border-2 border-[#ffdb4d] text-[#d4af37] dark:text-[#ffdb4d] hover:bg-[#ffdb4d] hover:text-black dark:hover:text-black px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-sm">
+                                 Reserve
+                               </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                 </div>
+
+                 <p className="text-xs text-gray-400 mt-6 font-medium text-center sm:text-left">Ask at the library's desk to borrow a book.</p>
+              </div>
+
+              {/* Bottom Card for Explore */}
+              <div className="mt-10 bg-[#111] border border-[#333] rounded-3xl p-6 sm:p-10 max-w-4xl flex flex-col sm:flex-row items-center justify-between gap-8 overflow-hidden relative shadow-sm">
+                 <div className="absolute inset-0 bg-gradient-to-r from-transparent to-[#ffdb4d]/10 pointer-events-none"></div>
+                 <div className="flex items-center gap-8 relative z-10">
+                    <div className="w-24 shrink-0 opacity-80 group-hover:opacity-100 transition drop-shadow-2xl">
+                       <div className="text-7xl">📚</div>
+                    </div>
+                    <div className="text-center sm:text-left">
+                       <h3 className="text-2xl font-bold text-white mb-2">Explore More Books</h3>
+                       <p className="text-sm text-gray-400 max-w-xs leading-relaxed">Search and reserve books from your preferred libraries.</p>
+                    </div>
+                 </div>
+                 <button onClick={() => navigate('/search')} className="w-full sm:w-auto bg-[#ffdb4d] text-black px-8 py-4 rounded-xl font-black text-sm hover:bg-[#e6c545] transition flex justify-center items-center gap-2 shadow-sm relative z-10">
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                    Find Books
+                 </button>
+              </div>
             </div>
           )}
 
@@ -1097,6 +1832,28 @@ export default function StudentDashboardPage() {
           </div>
         )}
         </main>
+      </div>
+
+      {/* MOBILE BOTTOM NAVIGATION BAR */}
+      <div className="md:hidden fixed bottom-0 left-0 right-0 bg-white dark:bg-[#111] border-t border-gray-200 dark:border-[#222] shadow-[0_-4px_20px_-10px_rgba(0,0,0,0.1)] z-40 pb-[env(safe-area-inset-bottom)]">
+        <div className="flex justify-around items-center px-2 py-2">
+           <button onClick={() => setActiveTab('active' as any)} className={`flex flex-col items-center gap-1 p-2 transition w-16 ${activeTab === 'active' ? 'text-[#d4af37]' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'}`}>
+              <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z" /></svg>
+              <span className="text-[10px] font-bold">Home</span>
+           </button>
+           <button onClick={() => navigate('/search')} className="flex flex-col items-center gap-1 p-2 transition w-16 text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300">
+              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+              <span className="text-[10px] font-bold">Search</span>
+           </button>
+           <button onClick={() => setActiveTab('bookings')} className={`flex flex-col items-center gap-1 p-2 transition w-16 ${activeTab === 'bookings' ? 'text-[#d4af37]' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'}`}>
+              <svg className="w-6 h-6" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M6 2a1 1 0 00-1 1v1H4a2 2 0 00-2 2v10a2 2 0 002 2h12a2 2 0 002-2V6a2 2 0 00-2-2h-1V3a1 1 0 10-2 0v1H7V3a1 1 0 00-1-1zm0 5a1 1 0 000 2h8a1 1 0 100-2H6z" clipRule="evenodd" /></svg>
+              <span className="text-[10px] font-bold">Bookings</span>
+           </button>
+           <button onClick={() => setActiveTab('waitlists' as any)} className={`flex flex-col items-center gap-1 p-2 transition w-16 ${activeTab === 'waitlists' ? 'text-[#d4af37]' : 'text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'}`}>
+              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+              <span className="text-[10px] font-bold">Waitlists</span>
+           </button>
+        </div>
       </div>
     </div>
   );
