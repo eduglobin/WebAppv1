@@ -17,10 +17,12 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
   const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [session, setSession] = useState<any>(null);
   const [userRole, setUserRole] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string>('');
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const notifDropdownRef = useRef<HTMLDivElement>(null);
 
   const fetchRole = async (token: string) => {
     try {
@@ -65,6 +67,9 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
     const handleClickOutside = (event: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
         setProfileDropdownOpen(false);
+      }
+      if (notifDropdownRef.current && !notifDropdownRef.current.contains(event.target as Node)) {
+        setNotificationsOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -222,13 +227,37 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
               <div className="flex items-center gap-4">
                 
                 {/* NOTIFICATION BELL */}
-                <button className="relative text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors" title="Notifications">
-                  <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
-                  <span className="absolute -top-1 -right-1 flex h-3.5 w-3.5">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-500 border-2 border-white dark:border-slate-950 text-[8px] font-bold text-white items-center justify-center">2</span>
-                  </span>
-                </button>
+                <div className="relative" ref={notifDropdownRef}>
+                  <button onClick={() => setNotificationsOpen(!notificationsOpen)} className="relative text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors p-1" title="Notifications">
+                    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
+                    <span className="absolute top-0 right-0 flex h-3.5 w-3.5">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-500 border-2 border-white dark:border-slate-950 text-[8px] font-bold text-white items-center justify-center">2</span>
+                    </span>
+                  </button>
+                  
+                  {notificationsOpen && (
+                    <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50">
+                      <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
+                        <h3 className="font-bold text-sm text-slate-900 dark:text-white">Notifications</h3>
+                        <span className="text-[10px] font-bold text-[#0f62fe] dark:text-[#00b4ff] cursor-pointer hover:underline">Mark all as read</span>
+                      </div>
+                      <div className="max-h-[300px] overflow-y-auto">
+                        <div className="px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer border-b border-slate-100 dark:border-slate-800/50">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-red-500 shrink-0"></span> Your seat is confirmed</p>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 pl-4">Pragati Study Point • Today, 4:30 PM</p>
+                        </div>
+                        <div className="px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer">
+                          <p className="text-xs font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-red-500 shrink-0"></span> Payment due soon</p>
+                          <p className="text-[10px] text-slate-500 dark:text-slate-400 pl-4">₹800 due in 2 days</p>
+                        </div>
+                      </div>
+                      <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 text-center">
+                        <span className="text-xs font-bold text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors">View All Notifications</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
 
                 <div className="relative" ref={dropdownRef}>
                   <button

@@ -591,7 +591,7 @@ export default function StudentDashboardPage() {
         <div className="mt-2">
           
           {/* DASHBOARD TAB */}
-          {activeTab === 'active' && (
+          {activeTab === 'dashboard' && (
             <div className="space-y-8 animate-fade-in">
               {/* HEADER / WELCOME SECTION */}
               <div className="bg-white dark:bg-gradient-to-r dark:from-[#111] dark:to-[#1a1a1a] rounded-3xl p-6 sm:p-8 shadow-sm border border-gray-100 dark:border-[#222] flex flex-col md:flex-row justify-between gap-6 relative overflow-hidden group">
