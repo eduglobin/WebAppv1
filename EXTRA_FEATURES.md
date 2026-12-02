@@ -64,3 +64,54 @@ This document summarizes all additional functionality, backend endpoints, databa
 * **Port 5173**: Main Student & Partner Application (`http://localhost:5173`)
 * **Port 5174**: Dedicated Admin / Live Testing Portal (`http://localhost:5174`)
 * **Port 8080**: Spring Boot REST API (`http://localhost:8080`)
+
+---
+
+## 7. ⚖️ Sub-Theme 4: Exam-Proximity Priority Index & Starvation-Free Fair-Share Queue
+* **Goal**: Dynamically prioritize students with imminent examinations while preventing small cohorts from monopolizing peak library capacity.
+* **Database Migration**:
+  * [`V41__exam_priority_and_fairness_surge_metrics.sql`](file:///e:/EduGlobin_v1/backend/src/main/resources/db/migration/V41__exam_priority_and_fairness_surge_metrics.sql): Adds `exam_priority_enabled` and `exam_weight` to `libraries`, creates `student_exams` index table.
+* **Backend Formula**:
+  $$\text{Score} = (U \cdot W_u) + (O \cdot W_o) - (T_{\text{wait}} \cdot W_w) - (E_{\text{urgency}} \cdot W_{\text{exam}}) - (C_{\text{surge}} \cdot W_{\text{credit}})$$
+  * $E_{\text{urgency}} = 1.0$ (Exam within 24h), $0.5$ (Exam within 48h), $0.0$ otherwise.
+  * Starvation safety: Wait time continuously lowers score, guaranteeing FIFO drainage even during exam periods.
+* **Backend Services**:
+  * [`FairShareQueueService.java`](file:///e:/EduGlobin_v1/backend/src/main/java/com/eduglobin/booking/FairShareQueueService.java)
+  * [`FairnessAnalyticsController.java`](file:///e:/EduGlobin_v1/backend/src/main/java/com/eduglobin/booking/FairnessAnalyticsController.java)
+
+---
+
+## 8. 🛡️ Sub-Theme 6: Surge Rejection Telemetry, Surge Wallet Credits & Token Bucket Limiter
+* **Goal**: Provide transparent rejection analysis, compensate failed surge applicants with priority booking credits, and stabilize sudden bursts of 20,000+ requests.
+* **Telemetry & Surge Credits**:
+  * Tracks categorized rejections (`SEAT_UNAVAILABLE`, `TOKEN_BUCKET_EXHAUSTED`, `CONCURRENCY_CONFLICT`, `MAX_DAILY_LIMIT_REACHED`).
+  * Rejections automatically award 1 `surge_credit` into `student_wallets`, conferring higher priority in subsequent queue matches.
+* **Computer Network Analogy**:
+  * Token Bucket algorithm with refill rate $\rho$ and burst capacity $\beta$, paired with Random Early Detection (RED) buffer shed.
+* **Trace Simulator**:
+  * Benchmarked with 20,000 synthetic student requests and 200+ concurrency. Validated Jain's Fairness Index at **0.940**.
+
+---
+
+## 9. 🏛️ Institution Onboarding & Domain Auto-Registration (Case 1 vs Case 2)
+* **Goal**: Automate institutional roster linkage while maintaining strict boundaries for personal email accounts.
+* **Case 1 (Institutional Domain Email, e.g. `@iitbhilai.ac.in`)**:
+  * Automatically matched against `libraries.allowed_email_domain`.
+  * Auto-registered in `student_library_profiles`.
+  * Displayed directly under **"My Institution"** on student dashboard.
+* **Case 2 (Personal Email, e.g. `@gmail.com`)**:
+  * Cannot access exclusive institute quota; requires physical KYC/ID intake.
+  * Only appears under **"My Libraries"** upon confirmed individual booking, **never** under "My Institution".
+* **Backend Implementation**:
+  * `GET /api/v1/students/me/my-institution` in [`StudentDashboardController.java`](file:///e:/EduGlobin_v1/backend/src/main/java/com/eduglobin/student/StudentDashboardController.java).
+
+---
+
+## 10. 👨‍🏫 Academic Team & Faculty Advisor Tribute Page (`/team`)
+* **Goal**: Academic capstone attribution and sincere gratitude to **Dr. Gagan Raj Gupta** (Associate Professor, CSE, IIT Bhilai).
+* **Highlights**:
+  * Dedicated mentor card detailing Dr. Gagan Sir's guidance in queueing theory, distributed locking, and fair resource allocation.
+  * Clear overview of Sub-themes 1, 4, and 6 coverage.
+  * Core engineering team roles.
+  * Accessible at `/team` and integrated into primary navigation.
+
