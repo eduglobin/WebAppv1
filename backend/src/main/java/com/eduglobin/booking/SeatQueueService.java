@@ -216,7 +216,7 @@ public class SeatQueueService {
                 }
 
                 if (!compatibleEntries.isEmpty()) {
-                    SeatQueueEntryDto fairest = fairShareQueueService.selectFairestMatch(compatibleEntries);
+                    SeatQueueEntryDto fairest = fairShareQueueService.selectFairestMatch(compatibleEntries, libraryId);
                     offerSeatToEntry(fairest.getId(), seatId);
                     
                     // remove from waitingEntriesMap so we don't offer another seat to the same person
@@ -292,17 +292,21 @@ public class SeatQueueService {
             compatibleEntries.add(dto);
         }
 
-        SeatQueueEntryDto fairest = fairShareQueueService.selectFairestMatch(compatibleEntries);
+        SeatQueueEntryDto fairest = fairShareQueueService.selectFairestMatch(compatibleEntries, libraryId);
         notificationService.push(fairest.getStudentId(), "A seat should free up shortly \u2014 you're next", 
             Map.of("action", "QUEUE_HEADS_UP"));
     }
 
     public List<Map<String, Object>> getLibraryQueueList(UUID libraryId) {
-        String sql = "SELECT sq.id, sq.student_id, COALESCE(p.full_name, 'Student') AS student_name, " +
-                "COALESCE(p.phone, '-') AS phone, sq.seat_preference, sq.requested_duration_minutes, " +
-                "sq.status, sq.created_at, sq.offered_seat_id, sd.seat_code AS offered_seat_code " +
+        String sql = "SELECT sq.id, sq.student_id, " +
+                "COALESCE(NULLIF(p.full_name, ''), NULLIF(slp.full_name, ''), 'Student') AS student_name, " +
+                "COALESCE(NULLIF(p.phone, ''), NULLIF(slp.phone_number, ''), '-') AS phone, " +
+                "slp.institute_id_number AS college_id_number, slp.institute_email AS college_email, " +
+                "sq.seat_preference, sq.requested_duration_minutes, " +
+                "sq.status, sq.created_at, sq.offered_seat_id, sd.seat_code AS offered_seat_code, sq.offer_expires_at " +
                 "FROM seat_queue_entries sq " +
                 "LEFT JOIN profiles p ON sq.student_id = p.id " +
+                "LEFT JOIN student_library_profiles slp ON sq.student_id = slp.student_id AND sq.library_id = slp.library_id " +
                 "LEFT JOIN seat_desks sd ON sq.offered_seat_id = sd.id " +
                 "WHERE sq.library_id = :libId AND sq.status IN ('WAITING', 'OFFERED') " +
                 "ORDER BY sq.created_at ASC";

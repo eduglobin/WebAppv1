@@ -53,10 +53,38 @@ public class BookingController {
         
         UUID studentId = UUID.fromString(UserPrincipal.getUserId(jwt));
 
-        // Student Item 1: Gender Verification for Girls-Only Seats & Single Active Seat Rule
+        // Student Item 1: Gender Verification for Girls-Only Seats & Single Active Seat Rule (Slot-Aware)
         if ("SEAT".equalsIgnoreCase(request.getResourceType())) {
             enforceGirlsOnlySeatEligibility(request.getResourceId(), studentId, request.getLibraryId());
-            singleActiveSeatRuleService.enforce(studentId, request.getLibraryId(), request.getResourceId());
+
+            java.time.Instant reqStart = request.getStartTime();
+            java.time.Instant reqEnd = request.getEndTime();
+            if (reqStart != null && reqEnd == null) {
+                int durMins = request.getDurationMinutes() != null && request.getDurationMinutes() > 0
+                        ? request.getDurationMinutes()
+                        : 180;
+                reqEnd = reqStart.plus(java.time.Duration.ofMinutes(durMins));
+            }
+
+            if (reqStart != null && reqEnd != null) {
+                singleActiveSeatRuleService.enforceForWindow(
+                        studentId, request.getLibraryId(), request.getResourceId(), null, reqStart, reqEnd);
+                // Ensure the chosen seat has no conflicting reservation in the requested window
+                String seatConflictSql = "SELECT COUNT(*) FROM bookings WHERE seat_id = :seatId " +
+                        "AND status IN ('BOOKED', 'IN_USE') AND valid_from < :reqEnd AND valid_until > :reqStart";
+                Integer conflicts = jdbcTemplate.queryForObject(seatConflictSql,
+                        new MapSqlParameterSource()
+                                .addValue("seatId", request.getResourceId())
+                                .addValue("reqStart", java.sql.Timestamp.from(reqStart))
+                                .addValue("reqEnd", java.sql.Timestamp.from(reqEnd)),
+                        Integer.class);
+                if (conflicts != null && conflicts > 0) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT)
+                            .body(ApiResponse.error("This seat is already booked for the selected date and time slot."));
+                }
+            } else {
+                singleActiveSeatRuleService.enforce(studentId, request.getLibraryId(), request.getResourceId());
+            }
         }
 
         Optional<String> lockTokenOpt = lockService.tryLock(request.getResourceType(), request.getResourceId());
@@ -69,11 +97,16 @@ public class BookingController {
         String lockToken = lockTokenOpt.get();
         BigDecimal price = BigDecimal.ZERO;
 
-        // Update status in DB and resolve pricing reference
+        boolean isFutureSlot = request.getStartTime() != null
+                && request.getStartTime().isAfter(java.time.Instant.now().plus(java.time.Duration.ofMinutes(30)));
+
+        // Update status in DB and resolve pricing reference (skip overwriting live grid status for future advance slots)
         if ("SEAT".equalsIgnoreCase(request.getResourceType())) {
-            jdbcTemplate.update("UPDATE seat_desks SET current_status = 'LOCKED' WHERE id = :id",
-                    new MapSqlParameterSource("id", request.getResourceId()));
-            broadcaster.broadcastSeatUpdate(request.getLibraryId(), request.getResourceId(), "LOCKED");
+            if (!isFutureSlot) {
+                jdbcTemplate.update("UPDATE seat_desks SET current_status = 'LOCKED' WHERE id = :id",
+                        new MapSqlParameterSource("id", request.getResourceId()));
+                broadcaster.broadcastSeatUpdate(request.getLibraryId(), request.getResourceId(), "LOCKED");
+            }
 
             // Query shift daily price
             String sql = "SELECT daily_price FROM shifts WHERE id = :id";
@@ -173,11 +206,17 @@ public class BookingController {
         
         String studentId = UserPrincipal.getUserId(jwt);
         
-        // 1. Fetch bookings with library details
+        // 1. Fetch bookings with library details and seat code
         String sqlBookings = "SELECT b.id, b.booking_reference, b.pass_type, b.amount_paid, b.locker_fee, " +
-                "b.valid_from, b.valid_until, b.status, b.owner_confirmation_status, b.created_at, l.name AS library_name " +
+                "b.valid_from, b.valid_until, b.status, b.owner_confirmation_status, b.created_at, b.checked_in_at, " +
+                "b.library_id, b.seat_id, b.qr_payload_hash, b.is_temporarily_out, b.stepped_out_at, b.reduced_by_minutes, " +
+                "COALESCE(sd.seat_code, 'General Desk') as seat_code, " +
+                "COALESCE(l.name, 'Central Library - IIT Bhilai') AS library_name, " +
+                "sh.shift_name, sh.start_time, sh.end_time " +
                 "FROM bookings b " +
-                "JOIN libraries l ON b.library_id = l.id " +
+                "LEFT JOIN libraries l ON b.library_id = l.id " +
+                "LEFT JOIN seat_desks sd ON b.seat_id = sd.id " +
+                "LEFT JOIN shifts sh ON b.shift_id = sh.id " +
                 "WHERE b.student_id = CAST(:studentId AS uuid) " +
                 "ORDER BY b.created_at DESC";
         List<Map<String, Object>> bookings = jdbcTemplate.queryForList(sqlBookings, 
@@ -540,5 +579,63 @@ public class BookingController {
         }
 
         return ResponseEntity.ok(ApiResponse.success(result));
+    }
+
+    /**
+     * POST /api/v1/bookings/{id}/temporary-out
+     * Student marks themselves temporarily away with a reason (Lunch, Break, Call, etc.)
+     */
+    @PostMapping("/bookings/{id}/temporary-out")
+    @PreAuthorize("hasRole('STUDENT')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> temporaryOut(
+            @PathVariable UUID id,
+            @Valid @RequestBody TemporaryOutRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        String studentId = UserPrincipal.getUserId(jwt);
+        Map<String, Object> res = bookingService.markTemporaryOut(id, request.reason(), request.maxAwayMinutes(), studentId);
+        return ResponseEntity.ok(ApiResponse.success(res));
+    }
+
+    /**
+     * POST /api/v1/bookings/{id}/return-back
+     * Student marks themselves returned back from temporary out
+     */
+    @PostMapping("/bookings/{id}/return-back")
+    @PreAuthorize("hasRole('STUDENT')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> returnBack(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt) {
+        String studentId = UserPrincipal.getUserId(jwt);
+        Map<String, Object> res = bookingService.markReturnBack(id, studentId);
+        return ResponseEntity.ok(ApiResponse.success(res));
+    }
+
+    /**
+     * POST /api/v1/bookings/{id}/reduce-time
+     * Student shortens their booking duration early, freeing the slot for other students
+     */
+    @PostMapping("/bookings/{id}/reduce-time")
+    @PreAuthorize("hasRole('STUDENT')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> reduceBookingTime(
+            @PathVariable UUID id,
+            @Valid @RequestBody ReduceTimeRequest request,
+            @AuthenticationPrincipal Jwt jwt) {
+        String studentId = UserPrincipal.getUserId(jwt);
+        Map<String, Object> res = bookingService.reduceBookingTime(id, request.reduceMinutes(), studentId);
+        return ResponseEntity.ok(ApiResponse.success(res));
+    }
+
+    /**
+     * POST /api/v1/bookings/{id}/admin/force-release-away
+     * Library owner or desk admin forces vacate of student who has been away too long
+     */
+    @PostMapping("/bookings/{id}/admin/force-release-away")
+    @PreAuthorize("hasAnyRole('OWNER', 'STAFF', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> adminForceReleaseAway(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Jwt jwt) {
+        String actorId = UserPrincipal.getUserId(jwt);
+        Map<String, Object> res = bookingService.adminForceReleaseAway(id, actorId);
+        return ResponseEntity.ok(ApiResponse.success(res));
     }
 }

@@ -48,9 +48,6 @@ public class BookingService {
 
     @Transactional
     public Map<String, Object> checkout(CheckoutRequest req, String studentId) {
-        // 0. Module 41: Enforce single active seat per student for Institute libraries
-        singleActiveSeatRuleService.enforce(UUID.fromString(studentId), req.getLibraryId(), req.getSeatId());
-
         // 1. Verify seat lock is still valid in Redis
         if (!lockService.verifyLock("SEAT", req.getSeatId(), req.getSeatLockToken())) {
             throw new EduGlobinException("Your seat selection expired — please pick again.");
@@ -172,16 +169,54 @@ public class BookingService {
 
         Integer durationMins = req.getDurationMinutes() != null ? req.getDurationMinutes() : req.getRequestedDurationMinutes();
 
-        if (isInstitute && durationMins != null && durationMins > 0) {
-            validFrom = req.getStartTime() != null ? req.getStartTime() : now;
-            validUntil = validFrom.plus(java.time.Duration.ofMinutes(durationMins));
+        // Derive shift duration if shiftId is present and explicit duration wasn't sent
+        java.time.ZoneId ist = java.time.ZoneId.of("Asia/Kolkata");
+        java.time.LocalTime shiftStartLocal = null;
+        java.time.LocalTime shiftEndLocal = null;
+        long shiftDurationMins = 0;
+        if (req.getShiftId() != null) {
+            try {
+                Map<String, Object> sh = jdbcTemplate.queryForMap(
+                        "SELECT start_time, end_time FROM shifts WHERE id = :id",
+                        new MapSqlParameterSource("id", req.getShiftId()));
+                java.sql.Time st = (java.sql.Time) sh.get("start_time");
+                java.sql.Time et = (java.sql.Time) sh.get("end_time");
+                if (st != null && et != null) {
+                    shiftStartLocal = st.toLocalTime();
+                    shiftEndLocal = et.toLocalTime();
+                    java.time.ZonedDateTime todayStart = java.time.LocalDate.now(ist).atTime(shiftStartLocal).atZone(ist);
+                    java.time.ZonedDateTime todayEnd = !shiftEndLocal.isAfter(shiftStartLocal)
+                            ? java.time.LocalDate.now(ist).plusDays(1).atTime(shiftEndLocal).atZone(ist)
+                            : (shiftEndLocal.equals(java.time.LocalTime.of(23, 59, 59))
+                                ? java.time.LocalDate.now(ist).plusDays(1).atStartOfDay(ist)
+                                : java.time.LocalDate.now(ist).atTime(shiftEndLocal).atZone(ist));
+                    shiftDurationMins = java.time.Duration.between(todayStart, todayEnd).toMinutes();
+                }
+            } catch (Exception ignored) {}
+        }
 
-            // Module 27 Rule validations (enforce 300m / 5-hour initial ceiling)
-            flexibleSlotService.validateFlexibleSlot(req.getLibraryId(), validFrom, validUntil, true);
-            if (!flexibleSlotService.isSeatAvailable(req.getSeatId(), req.getLibraryId(), validFrom, validUntil)) {
-                throw new EduGlobinException("Seat is not available for the requested flexible time window.");
+        if (req.getStartTime() != null) {
+            validFrom = req.getStartTime();
+            long effectiveMins = (durationMins != null && durationMins > 0)
+                    ? durationMins
+                    : (shiftDurationMins > 0 ? shiftDurationMins : (req.getPassType() == PassType.HOURLY ? 60 : 360));
+            if (isInstitute || durationMins != null || shiftDurationMins > 0) {
+                validUntil = validFrom.plus(java.time.Duration.ofMinutes(effectiveMins));
+            } else {
+                validUntil = switch (req.getPassType() != null ? req.getPassType() : PassType.DAILY) {
+                    case HOURLY -> validFrom.plus(1, ChronoUnit.HOURS);
+                    case DAILY -> validFrom.plus(1, ChronoUnit.DAYS);
+                    case WEEKLY -> validFrom.plus(7, ChronoUnit.DAYS);
+                    case MONTHLY -> validFrom.plus(30, ChronoUnit.DAYS);
+                };
             }
-            flexibleSlotService.enforceDailyCap(UUID.fromString(studentId), req.getLibraryId(), java.time.Duration.ofMinutes(durationMins));
+        } else if (isInstitute && (durationMins != null && durationMins > 0 || shiftDurationMins > 0)) {
+            long effectiveMins = (durationMins != null && durationMins > 0) ? durationMins : shiftDurationMins;
+            validFrom = now;
+            validUntil = validFrom.plus(java.time.Duration.ofMinutes(effectiveMins));
+        } else if (!isInstitute && durationMins != null && durationMins > 0) {
+            validFrom = now;
+            validUntil = validFrom.plus(java.time.Duration.ofMinutes(durationMins));
         } else {
             validUntil = switch (req.getPassType() != null ? req.getPassType() : PassType.DAILY) {
                 case HOURLY -> now.plus(1, ChronoUnit.HOURS);
@@ -189,6 +224,29 @@ public class BookingService {
                 case WEEKLY -> now.plus(7, ChronoUnit.DAYS);
                 case MONTHLY -> now.plus(30, ChronoUnit.DAYS);
             };
+        }
+
+        // Enforce strict 1 seat per student per overlapping time slot BEFORE booking insertion
+        singleActiveSeatRuleService.enforceForWindow(
+                UUID.fromString(studentId),
+                req.getLibraryId(),
+                req.getSeatId(),
+                null,
+                validFrom,
+                validUntil
+        );
+
+        if (isInstitute) {
+            long effectiveDuration = Math.max(1, java.time.Duration.between(validFrom, validUntil).toMinutes());
+            flexibleSlotService.validateFlexibleSlot(req.getLibraryId(), validFrom, validUntil, true);
+            if (!flexibleSlotService.isSeatAvailable(req.getSeatId(), req.getLibraryId(), validFrom, validUntil)) {
+                throw new EduGlobinException("Seat is already booked for the requested date and time slot.");
+            }
+            flexibleSlotService.enforceDailyCap(UUID.fromString(studentId), req.getLibraryId(), validFrom, java.time.Duration.ofMinutes(effectiveDuration));
+        } else if (req.getStartTime() != null) {
+            if (!flexibleSlotService.isSeatAvailable(req.getSeatId(), req.getLibraryId(), validFrom, validUntil)) {
+                throw new EduGlobinException("Seat is already booked for the requested date and time slot.");
+            }
         }
 
         String bookingRef = generate8DigitCode();
@@ -307,15 +365,16 @@ public class BookingService {
                 System.err.println("[BookingService] profile upsert failed (non-fatal): " + profileEx.getMessage());
             }
 
-            // 7. Update database statuses to BOOKED
-            jdbcTemplate.update("UPDATE seat_desks SET current_status = 'BOOKED' WHERE id = :seatId",
-                    new MapSqlParameterSource("seatId", req.getSeatId()));
-            broadcaster.broadcastSeatUpdate(req.getLibraryId(), req.getSeatId(), "BOOKED");
+            // 7. Update database statuses: mark BOOKED only for active/imminent slots (within 30m), else restore AVAILABLE for now
+            String nextDeskStatus = validFrom.isAfter(now.plus(30, ChronoUnit.MINUTES)) ? "AVAILABLE" : "BOOKED";
+            jdbcTemplate.update("UPDATE seat_desks SET current_status = :nextStatus WHERE id = :seatId",
+                    new MapSqlParameterSource("nextStatus", nextDeskStatus).addValue("seatId", req.getSeatId()));
+            broadcaster.broadcastSeatUpdate(req.getLibraryId(), req.getSeatId(), nextDeskStatus);
 
             if (req.getLockerId() != null) {
-                jdbcTemplate.update("UPDATE lockers SET current_status = 'BOOKED' WHERE id = :lockerId",
-                        new MapSqlParameterSource("lockerId", req.getLockerId()));
-                broadcaster.broadcastLockerUpdate(req.getLibraryId(), req.getLockerId(), "BOOKED");
+                jdbcTemplate.update("UPDATE lockers SET current_status = :nextStatus WHERE id = :lockerId",
+                        new MapSqlParameterSource("nextStatus", nextDeskStatus).addValue("lockerId", req.getLockerId()));
+                broadcaster.broadcastLockerUpdate(req.getLibraryId(), req.getLockerId(), nextDeskStatus);
             }
         } catch (Exception e) {
             lockService.release("SEAT", req.getSeatId(), req.getSeatLockToken());
@@ -346,6 +405,8 @@ public class BookingService {
         result.put("paymentMode", paymentMode);
         result.put("ownerConfirmationStatus", "PENDING");
         result.put("ownerConfirmationDeadline", confirmDeadline.toString());
+        result.put("validFrom", validFrom.toString());
+        result.put("validUntil", validUntil.toString());
         result.put("status", "BOOKED");
         result.put("qrPayload", qrPayload);
         return result;
@@ -612,6 +673,246 @@ public class BookingService {
     public List<Map<String, Object>> getBookingTimeline(UUID bookingId) {
         String sql = "SELECT event_id, booking_id, source, actor_role, action, event_at, detail FROM booking_timeline WHERE booking_id = :bookingId ORDER BY event_at ASC";
         return jdbcTemplate.queryForList(sql, new MapSqlParameterSource("bookingId", bookingId));
+    }
+
+    /**
+     * Module 68: Mark Student Temporarily Away with Reason
+     */
+    @Transactional
+    public Map<String, Object> markTemporaryOut(UUID bookingId, String reason, Integer maxAwayMinutes, String studentIdStr) {
+        String selectSql = "SELECT id, student_id, library_id, seat_id, status FROM bookings WHERE id = :id";
+        Map<String, Object> booking;
+        try {
+            booking = jdbcTemplate.queryForMap(selectSql, new MapSqlParameterSource("id", bookingId));
+        } catch (Exception e) {
+            throw new EduGlobinException("Booking not found: " + bookingId);
+        }
+
+        Object rawStudentId = booking.get("student_id");
+        if (rawStudentId == null || !rawStudentId.toString().equalsIgnoreCase(studentIdStr)) {
+            throw new EduGlobinException("Access denied: Not your booking.");
+        }
+
+        String status = (String) booking.get("status");
+        if (!"IN_USE".equalsIgnoreCase(status)) {
+            throw new EduGlobinException("Seat must be active (IN_USE) to mark temporary out. Current status: " + status);
+        }
+
+        UUID libraryId = (UUID) booking.get("library_id");
+        UUID seatId = (UUID) booking.get("seat_id");
+        int awayMins = (maxAwayMinutes != null && maxAwayMinutes > 0) ? maxAwayMinutes : 45;
+        Instant now = Instant.now();
+
+        String updateBookingSql = """
+            UPDATE bookings
+            SET is_temporarily_out = TRUE,
+                stepped_out_at = :steppedOutAt,
+                stepped_out_reason = :reason,
+                max_away_minutes = :maxAwayMinutes,
+                away_warning_notified_at = NULL
+            WHERE id = :id
+            """;
+
+        jdbcTemplate.update(updateBookingSql, new MapSqlParameterSource()
+                .addValue("steppedOutAt", Timestamp.from(now))
+                .addValue("reason", reason)
+                .addValue("maxAwayMinutes", awayMins)
+                .addValue("id", bookingId));
+
+        if (seatId != null) {
+            jdbcTemplate.update("UPDATE seat_desks SET current_status = 'TEMPORARY_OUT' WHERE id = :seatId",
+                    new MapSqlParameterSource("seatId", seatId));
+            if (libraryId != null) {
+                try {
+                    broadcaster.broadcastSeatUpdate(libraryId, seatId, "TEMPORARY_OUT");
+                } catch (Exception ignored) {}
+            }
+        }
+
+        logAudit(studentIdStr, "TEMPORARY_OUT", "BOOKINGS", bookingId, "{\"reason\":\"" + reason + "\",\"maxAwayMinutes\":" + awayMins + "}", "Student marked temporary out: " + reason);
+
+        return Map.of(
+                "bookingId", bookingId,
+                "status", "TEMPORARY_OUT",
+                "steppedOutAt", now.toString(),
+                "reason", reason,
+                "maxAwayMinutes", awayMins,
+                "message", "Temporary out logged. Please return within " + awayMins + " minutes."
+        );
+    }
+
+    /**
+     * Module 68: Mark Student Returned Back
+     */
+    @Transactional
+    public Map<String, Object> markReturnBack(UUID bookingId, String studentIdStr) {
+        String selectSql = "SELECT id, student_id, library_id, seat_id, status, is_temporarily_out, stepped_out_at FROM bookings WHERE id = :id";
+        Map<String, Object> booking;
+        try {
+            booking = jdbcTemplate.queryForMap(selectSql, new MapSqlParameterSource("id", bookingId));
+        } catch (Exception e) {
+            throw new EduGlobinException("Booking not found: " + bookingId);
+        }
+
+        Object rawStudentId = booking.get("student_id");
+        if (rawStudentId == null || !rawStudentId.toString().equalsIgnoreCase(studentIdStr)) {
+            throw new EduGlobinException("Access denied: Not your booking.");
+        }
+
+        UUID libraryId = (UUID) booking.get("library_id");
+        UUID seatId = (UUID) booking.get("seat_id");
+
+        Timestamp steppedOutAtTs = (Timestamp) booking.get("stepped_out_at");
+        long awayMinutes = 0;
+        if (steppedOutAtTs != null) {
+            awayMinutes = ChronoUnit.MINUTES.between(steppedOutAtTs.toInstant(), Instant.now());
+        }
+
+        String updateBookingSql = """
+            UPDATE bookings
+            SET is_temporarily_out = FALSE,
+                stepped_out_at = NULL,
+                stepped_out_reason = NULL,
+                away_warning_notified_at = NULL
+            WHERE id = :id
+            """;
+
+        jdbcTemplate.update(updateBookingSql, new MapSqlParameterSource("id", bookingId));
+
+        if (seatId != null) {
+            jdbcTemplate.update("UPDATE seat_desks SET current_status = 'IN_USE' WHERE id = :seatId",
+                    new MapSqlParameterSource("seatId", seatId));
+            if (libraryId != null) {
+                try {
+                    broadcaster.broadcastSeatUpdate(libraryId, seatId, "IN_USE");
+                } catch (Exception ignored) {}
+            }
+        }
+
+        logAudit(studentIdStr, "RETURN_BACK", "BOOKINGS", bookingId, "{\"awayMinutes\":" + awayMinutes + "}", "Student returned back after " + awayMinutes + " minutes");
+
+        return Map.of(
+                "bookingId", bookingId,
+                "status", "IN_USE",
+                "awayMinutes", awayMinutes,
+                "message", "Welcome back! Your seat is active."
+        );
+    }
+
+    /**
+     * Module 69: Reduce Booking Duration ("Wants to reduce time")
+     */
+    @Transactional
+    public Map<String, Object> reduceBookingTime(UUID bookingId, int reduceMinutes, String studentIdStr) {
+        if (reduceMinutes <= 0) {
+            throw new EduGlobinException("Reduction duration must be greater than 0 minutes.");
+        }
+
+        String selectSql = "SELECT id, student_id, library_id, seat_id, status, valid_until, checked_in_at FROM bookings WHERE id = :id";
+        Map<String, Object> booking;
+        try {
+            booking = jdbcTemplate.queryForMap(selectSql, new MapSqlParameterSource("id", bookingId));
+        } catch (Exception e) {
+            throw new EduGlobinException("Booking not found: " + bookingId);
+        }
+
+        Object rawStudentId = booking.get("student_id");
+        if (rawStudentId == null || !rawStudentId.toString().equalsIgnoreCase(studentIdStr)) {
+            throw new EduGlobinException("Access denied: Not your booking.");
+        }
+
+        String status = booking.get("status") != null ? booking.get("status").toString() : "";
+        if (!"IN_USE".equalsIgnoreCase(status)) {
+            throw new EduGlobinException("Reduce time is only available after you check in at the library desk.");
+        }
+
+        Timestamp validUntilTs = (Timestamp) booking.get("valid_until");
+        Instant currentValidUntil = validUntilTs.toInstant();
+        Instant newValidUntil = currentValidUntil.minus(reduceMinutes, ChronoUnit.MINUTES);
+        Instant now = Instant.now();
+
+        if (newValidUntil.isBefore(now)) {
+            throw new EduGlobinException("Cannot reduce end time into the past. Minimum end time is right now (consider Vacate Seat instead).");
+        }
+
+        String updateSql = """
+            UPDATE bookings
+            SET original_valid_until = COALESCE(original_valid_until, valid_until),
+                valid_until = :newValidUntil,
+                reduced_by_minutes = COALESCE(reduced_by_minutes, 0) + :reduceMinutes,
+                time_reduced_at = :reducedAt
+            WHERE id = :id
+            """;
+
+        jdbcTemplate.update(updateSql, new MapSqlParameterSource()
+                .addValue("newValidUntil", Timestamp.from(newValidUntil))
+                .addValue("reduceMinutes", reduceMinutes)
+                .addValue("reducedAt", Timestamp.from(now))
+                .addValue("id", bookingId));
+
+        logAudit(studentIdStr, "REDUCE_TIME", "BOOKINGS", bookingId, "{\"reducedBy\":" + reduceMinutes + ",\"newValidUntil\":\"" + newValidUntil + "\"}", "Student reduced duration by " + reduceMinutes + "m");
+
+        return Map.of(
+                "bookingId", bookingId,
+                "originalValidUntil", currentValidUntil.toString(),
+                "newValidUntil", newValidUntil.toString(),
+                "reducedByMinutes", reduceMinutes,
+                "message", "Session shortened by " + reduceMinutes + " minutes. Slot freed for waiting students!"
+        );
+    }
+
+    /**
+     * Module 70: Admin / Owner Force-Release Student If Away Too Long
+     */
+    @Transactional
+    public Map<String, Object> adminForceReleaseAway(UUID bookingId, String adminOrOwnerIdStr) {
+        String selectSql = "SELECT b.id, b.library_id, b.seat_id, b.status, b.is_temporarily_out, b.stepped_out_at, sd.seat_code " +
+                           "FROM bookings b JOIN seat_desks sd ON b.seat_id = sd.id " +
+                           "WHERE b.id = :id";
+        Map<String, Object> booking;
+        try {
+            booking = jdbcTemplate.queryForMap(selectSql, new MapSqlParameterSource("id", bookingId));
+        } catch (Exception e) {
+            throw new EduGlobinException("Booking not found: " + bookingId);
+        }
+
+        UUID libraryId = (UUID) booking.get("library_id");
+        UUID seatId = (UUID) booking.get("seat_id");
+        String seatCode = (String) booking.get("seat_code");
+        Instant now = Instant.now();
+
+        String updateSql = """
+            UPDATE bookings
+            SET status = 'COMPLETED',
+                actual_vacated_at = :now,
+                vacated_via = 'ADMIN_FORCE_RELEASE_AWAY',
+                is_temporarily_out = FALSE
+            WHERE id = :id
+            """;
+
+        jdbcTemplate.update(updateSql, new MapSqlParameterSource()
+                .addValue("now", Timestamp.from(now))
+                .addValue("id", bookingId));
+
+        if (seatId != null) {
+            jdbcTemplate.update("UPDATE seat_desks SET current_status = 'AVAILABLE' WHERE id = :seatId",
+                    new MapSqlParameterSource("seatId", seatId));
+            if (libraryId != null) {
+                try {
+                    broadcaster.broadcastSeatUpdate(libraryId, seatId, "AVAILABLE");
+                } catch (Exception ignored) {}
+            }
+        }
+
+        logAudit(adminOrOwnerIdStr, "ADMIN_FORCE_RELEASE_AWAY", "BOOKINGS", bookingId, "{\"seatCode\":\"" + seatCode + "\"}", "Desk admin released seat due to prolonged absence");
+
+        return Map.of(
+                "bookingId", bookingId,
+                "seatCode", seatCode != null ? seatCode : "",
+                "status", "COMPLETED",
+                "vacatedVia", "ADMIN_FORCE_RELEASE_AWAY",
+                "message", "Seat released successfully."
+        );
     }
 
     public static String generate8DigitCode() {
