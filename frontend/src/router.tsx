@@ -13,28 +13,20 @@ import StudentDashboardPage from './pages/StudentDashboardPage';
 import BookingConfirmationPage from './pages/BookingConfirmationPage';
 import OwnerPortalPage from './pages/OwnerPortalPage';
 import AboutPage from './pages/AboutPage';
+import TeamPage from './pages/TeamPage';
+import FairnessSurgeTrackingPage from './pages/FairnessSurgeTrackingPage';
 import ProtectedRoute from './components/ProtectedRoute';
 
-const ADMIN_PORTS = ['5174', '5175'];
-
 function AdminPortalRoute() {
-  // Hide Admin Portal on public student/owner port 5173
-  if (!ADMIN_PORTS.includes(window.location.port)) {
-    return <Navigate to="/" replace />;
-  }
   return <AdminPortalPage />;
 }
 
 function UserOnlyLayout() {
-  // On dedicated admin port (5174 or 5175), show ONLY the Admin Portal (no user app layout or user pages)
-  if (ADMIN_PORTS.includes(window.location.port)) {
-    return <AdminPortalPage />;
-  }
   return <RootLayout />;
 }
 
 export const router = createBrowserRouter([
-  // ── Admin portal: strictly on port 5174 ────────────
+  // ── Admin portal: role-protected ────────────
   { path: '/admin-portal', element: <AdminPortalRoute /> },
 
   {
@@ -43,6 +35,11 @@ export const router = createBrowserRouter([
     children: [
       { path: '', element: <LandingPage /> },
       { path: 'about', element: <AboutPage /> },
+      { path: 'team', element: <TeamPage /> },
+
+      // ── Sub-theme 4 & 6 Fairness, Exam Priority & Surge Tracking (Admin strictly) ───────
+      { path: 'tracking', element: <ProtectedRoute allowedRole="ADMIN"><FairnessSurgeTrackingPage /></ProtectedRoute> },
+      { path: 'fairness-surge-tracking', element: <ProtectedRoute allowedRole="ADMIN"><FairnessSurgeTrackingPage /></ProtectedRoute> },
 
       // ── Role selection page ───────────────────────────────────────────
       { path: 'get-started', element: <RoleSelectPage /> },

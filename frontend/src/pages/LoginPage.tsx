@@ -97,12 +97,7 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
                 navigate('/dashboard');
               }
             } else if (role === 'SUPER_ADMIN' || role === 'STAFF') {
-              if (['5174', '5175'].includes(window.location.port)) {
-                navigate('/admin-portal');
-              } else {
-                // Try 5175 first (may be fallback port), then 5174
-                window.location.href = 'http://localhost:5175/admin-portal';
-              }
+              navigate('/admin-portal');
             }
           }
         } catch (e) {
@@ -246,11 +241,7 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
         }
         return;
       } else if (serverRole === 'SUPER_ADMIN' || serverRole === 'STAFF') {
-        if (['5174', '5175'].includes(window.location.port)) {
-          navigate('/admin-portal');
-        } else {
-          window.location.href = 'http://localhost:5175/admin-portal';
-        }
+        navigate('/admin-portal');
         return;
       } else {
         // Fallback navigation for logged in user
@@ -303,11 +294,11 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
   };
 
   return (
-    <div className="min-h-screen bg-[#f6f8fc] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[#eef2f9] via-white to-[#f6f8fc] dark:bg-slate-950 dark:from-indigo-950 dark:via-slate-950 dark:to-slate-950 flex items-center justify-center p-4 font-sans transition-colors duration-300">
+    <div className="min-h-screen bg-[#fcfaf7] bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[#fff7e0] via-[#fcfaf7] to-[#f7f2e7] dark:bg-[#070b14] dark:from-[#171206] dark:via-[#070b14] dark:to-[#070b14] flex items-center justify-center p-4 font-sans transition-colors duration-300">
 
-      {/* Background visual graphics matching mock-up */}
+      {/* Background visual graphics matching golden/obsidian theme */}
       <div className="hidden lg:block absolute bottom-0 left-0 w-80 h-80 opacity-20 dark:opacity-40 pointer-events-none transition-opacity">
-        <svg viewBox="0 0 200 200" fill="none" className="w-full h-full text-indigo-400">
+        <svg viewBox="0 0 200 200" fill="none" className="w-full h-full text-amber-500">
           <circle cx="50" cy="150" r="30" fill="currentColor" opacity="0.1" />
           <path d="M20,180 L80,180" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
         </svg>
@@ -317,14 +308,14 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
       <div className="fixed top-4 right-4 flex gap-2 z-50">
         <button
           onClick={toggleLang}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-200/60 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border border-slate-300/40 dark:bg-white/10 dark:hover:bg-white/20 dark:text-white/80 dark:hover:text-white dark:border-white/10 backdrop-blur transition-all shadow-sm"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-100/70 hover:bg-amber-200/80 text-slate-800 border border-amber-400/40 dark:bg-white/10 dark:hover:bg-white/20 dark:text-amber-300 dark:border-amber-500/20 backdrop-blur transition-all shadow-sm"
         >
           🌐 {i18n.language === 'en' ? 'हिन्दी' : 'English'}
         </button>
 
         <button
           onClick={toggleTheme}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-slate-200/60 hover:bg-slate-200 text-slate-700 hover:text-slate-900 border border-slate-300/40 dark:bg-white/10 dark:hover:bg-white/20 dark:text-white/80 dark:hover:text-white dark:border-white/10 backdrop-blur transition-all shadow-sm"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-amber-100/70 hover:bg-amber-200/80 text-slate-800 border border-amber-400/40 dark:bg-white/10 dark:hover:bg-white/20 dark:text-amber-300 dark:border-amber-500/20 backdrop-blur transition-all shadow-sm"
         >
           {resolvedTheme === 'dark' ? '☀️' : '🌙'}
         </button>
@@ -334,35 +325,30 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
         {/* Logo / Brand */}
         <div className="text-center mb-6">
           {/* Brand Logo */}
-          <div className="inline-flex items-center justify-center mb-0.5">
-            <img src="/logov1.png" alt="EduGlobin Logo" className="h-24 w-24 object-cover rounded-full select-none pointer-events-none" />
+          <div className="inline-flex items-center justify-center mb-1">
+            <img src="/logov1.png" alt="EduGlobin Logo" className="h-24 w-24 object-cover rounded-full select-none pointer-events-none border-2 border-[#ffdb4d] shadow-md shadow-amber-500/20" />
           </div>
           
-          {/* Two-tone text and orange dot i */}
+          {/* Black & Golden Brand text */}
           <h1 className="text-4xl font-extrabold tracking-tight transition-colors select-none flex items-center justify-center">
-            <span className="text-[#032b85] dark:text-white">Edu</span>
-            <span className="text-[#0f62fe] dark:text-[#00b4ff]">Glob</span>
-            <span className="relative inline-block text-[#0f62fe] dark:text-[#00b4ff] leading-none">
-              ı
-              <span className="absolute -top-[5px] left-[3.5px] w-2 h-2 bg-[#ff9900] rounded-full"></span>
-            </span>
-            <span className="text-[#0f62fe] dark:text-[#00b4ff]">n</span>
+            <span className="text-slate-950 dark:text-white">Edu</span>
+            <span className="bg-gradient-to-r from-amber-600 via-yellow-500 to-amber-500 dark:from-[#ffdb4d] dark:to-amber-400 bg-clip-text text-transparent">Globin</span>
           </h1>
 
-          {/* Tagline with side dividers */}
-          <div className="flex items-center justify-center gap-3 mt-2 text-slate-500 dark:text-white/40 text-xs font-semibold select-none">
-            <div className="w-8 h-[1px] bg-slate-300 dark:bg-[#00b4ff]/80"></div>
+          {/* Tagline with golden side dividers */}
+          <div className="flex items-center justify-center gap-3 mt-2 text-amber-800/70 dark:text-amber-300/60 text-xs font-semibold select-none">
+            <div className="w-8 h-[1px] bg-amber-400/70"></div>
             <span>{t('tagline')}</span>
-            <div className="w-8 h-[1px] bg-slate-300 dark:bg-[#00b4ff]/80"></div>
+            <div className="w-8 h-[1px] bg-amber-400/70"></div>
           </div>
         </div>
 
         {/* Card */}
-        <div className="bg-white border border-slate-200/80 dark:bg-[#111322] dark:border-white/10 shadow-2xl rounded-3xl p-7 transition-colors">
+        <div className="bg-white border border-amber-500/25 dark:bg-[#0d111a] dark:border-amber-500/20 shadow-2xl rounded-3xl p-7 transition-colors">
 
           {/* Tab Switcher — hidden when locked to a single role */}
           {!lockedToTab ? (
-            <div className="flex rounded-2xl bg-slate-100 dark:bg-white/5 p-1.5 gap-1 mb-6 transition-colors overflow-x-auto whitespace-nowrap no-scrollbar scrollbar-none">
+            <div className="flex rounded-2xl bg-amber-50 dark:bg-white/5 p-1.5 gap-1 mb-6 transition-colors overflow-x-auto whitespace-nowrap no-scrollbar scrollbar-none">
               {tabs.map(tab => (
                 <button
                   key={tab.key}
@@ -370,8 +356,8 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
                   onClick={() => switchTab(tab.key)}
                   className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold transition-all duration-300 shrink-0 whitespace-nowrap ${
                     activeTab === tab.key
-                      ? 'bg-gradient-to-r from-indigo-600 to-violet-600 text-white shadow-md shadow-indigo-600/20'
-                      : 'text-slate-500 hover:text-slate-800 dark:text-white/40 dark:hover:text-white/80'
+                      ? 'bg-gradient-to-r from-[#ffdb4d] to-amber-500 text-slate-950 shadow-md shadow-amber-500/25'
+                      : 'text-slate-500 hover:text-slate-900 dark:text-white/40 dark:hover:text-white/80'
                   }`}
                 >
                   {tab.label}
@@ -381,10 +367,10 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
           ) : (
             <div className="mb-6">
               <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-600/10 border border-indigo-100 dark:border-indigo-500/20 text-xs font-bold text-indigo-700 dark:text-indigo-400">
+                <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-300/60 dark:border-amber-500/30 text-xs font-bold text-amber-800 dark:text-[#ffdb4d]">
                   {activeTab === 'student' ? '🎓' : '🏛️'} {tabs[0]?.label}
                 </span>
-                <a href="/" className="text-xs text-slate-400 dark:text-white/30 hover:text-slate-600 dark:hover:text-white/60 transition-colors">
+                <a href="/" className="text-xs text-slate-500 dark:text-white/40 hover:text-amber-700 dark:hover:text-[#ffdb4d] transition-colors">
                   ← Back
                 </a>
               </div>
@@ -417,15 +403,15 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
               {meData.role === 'LIBRARY_OWNER' && (
                 <Link
                   to="/owner/portal"
-                  className="w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold text-center block transition shadow-md shadow-violet-500/20"
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-[#ffdb4d] to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 text-xs font-black text-center block transition shadow-md shadow-amber-500/20"
                 >
-                  Enter Owner Portal & Onboarding Wizard →
+                  Enter Owner Portal &amp; Onboarding Wizard →
                 </Link>
               )}
               {meData.role === 'STUDENT' && (
                 <Link
                   to="/dashboard"
-                  className="w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold text-center block transition shadow-md shadow-violet-500/20"
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-[#ffdb4d] to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 text-xs font-black text-center block transition shadow-md shadow-amber-500/20"
                 >
                   Enter Student Dashboard →
                 </Link>
@@ -625,11 +611,11 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
                       type="checkbox"
                       checked={rememberMe}
                       onChange={e => setRememberMe(e.target.checked)}
-                      className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500 w-4 h-4 bg-white dark:border-white/10 dark:bg-white/5"
+                      className="rounded border-slate-300 text-amber-600 focus:ring-amber-500 w-4 h-4 bg-white dark:border-white/10 dark:bg-white/5"
                     />
                     <span>{t('login.rememberMe')}</span>
                   </label>
-                  <button type="button" className="text-indigo-600 dark:text-indigo-400 hover:underline">
+                  <button type="button" className="text-amber-700 dark:text-[#ffdb4d] hover:underline">
                     {t('login.forgotPassword')}
                   </button>
                 </div>
@@ -645,7 +631,7 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
                   id={`submit-${activeTab}`}
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/20 transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
+                  className="w-full py-3 rounded-xl bg-gradient-to-r from-[#ffdb4d] via-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-sm shadow-lg shadow-amber-500/25 border border-amber-500/60 transition-all duration-200 disabled:opacity-60 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <span>
                     {loading
@@ -662,13 +648,13 @@ export default function LoginPage({ activeTabProp, isSignUpProp, lockedToTab = f
 
                 {/* Sign-up toggle for self-serve tabs */}
                 {SELF_SIGNUP_TABS.includes(activeTab) && (
-                  <p className="text-center text-slate-400 dark:text-white/40 text-xs pt-1 transition-colors">
+                  <p className="text-center text-slate-500 dark:text-white/40 text-xs pt-1 transition-colors">
                     {isSignUp ? t('login.backToLogin').split('?')[0] + '? ' : t('login.orSignUp') + ' '}
                     <button
                       type="button"
                       id={`toggle-signup-${activeTab}`}
                       onClick={() => { setIsSignUp(!isSignUp); setError(null); }}
-                      className="text-indigo-600 dark:text-indigo-400 font-bold underline-offset-2 hover:underline transition-colors"
+                      className="text-amber-700 dark:text-[#ffdb4d] font-bold underline-offset-2 hover:underline transition-colors cursor-pointer"
                     >
                       {isSignUp ? t('login.signIn') : t('login.createAccount')}
                     </button>

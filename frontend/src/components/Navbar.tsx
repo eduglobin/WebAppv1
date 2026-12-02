@@ -18,7 +18,35 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
   const [isOpen, setIsOpen] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [session, setSession] = useState<any>(null);
+  const [showAllNotifsModal, setShowAllNotifsModal] = useState(false);
+  const [notifications, setNotifications] = useState([
+    { id: 1, title: 'Central Library Seat Reserved', desc: 'Your seat at Central Library - IIT Bhilai is confirmed.', time: 'Today, 10:30 AM', unread: true },
+    { id: 2, title: 'Institutional Pass Active', desc: 'Free verified student study access via @iitbhilai.ac.in', time: 'Yesterday, 4:15 PM', unread: true },
+    { id: 3, title: 'Architectural Blueprint Live', desc: 'Round Hall polar seat map is now available for direct booking.', time: '2 days ago', unread: false },
+    { id: 4, title: 'Late Night Shift Available', desc: '12:00 AM - 06:00 AM nocturnal study shift is now unlocked.', time: '3 days ago', unread: false }
+  ]);
+  const unreadCount = notifications.filter(n => n.unread).length;
+  const handleMarkAllAsRead = () => {
+    setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
+  };
+  const [session, setSession] = useState<any>(() => {
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && (key.includes('-auth-token') || key.includes('sb-'))) {
+          const item = localStorage.getItem(key);
+          if (item) {
+            const parsed = JSON.parse(item);
+            if (parsed && (parsed.access_token || parsed.currentSession)) {
+              return parsed.currentSession || parsed;
+            }
+          }
+        }
+      }
+    } catch (e) {}
+    return null;
+  });
+  const [authLoading, setAuthLoading] = useState(true);
   const [userRole, setUserRole] = useState<string | null>(null);
   const [userEmail, setUserEmail] = useState<string>('');
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -41,6 +69,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
+      setAuthLoading(false);
       if (session) {
         setUserEmail(session.user.email || '');
         fetchRole(session.access_token);
@@ -51,6 +80,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
+      setAuthLoading(false);
       if (session) {
         setUserEmail(session.user.email || '');
         fetchRole(session.access_token);
@@ -98,10 +128,10 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
   const isStudent = session && userRole === 'STUDENT';
   const isOwner = session && userRole === 'LIBRARY_OWNER';
   const isAdmin = session && (userRole === 'SUPER_ADMIN' || userRole === 'STAFF');
-  const isGuest = !session;
+  const isGuest = !session && !authLoading;
 
   return (
-    <nav className="sticky top-0 z-50 bg-white/90 dark:bg-slate-950/90 border-b border-slate-200 dark:border-slate-800/80 backdrop-blur-md transition-colors duration-300">
+    <nav className="sticky top-0 z-50 bg-[#fcfaf7]/95 dark:bg-[#070b14]/95 border-b border-amber-500/20 dark:border-amber-500/20 backdrop-blur-md transition-colors duration-300">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="relative flex items-center justify-between h-16">
           {/* Mobile hamburger menu button (LEFT on mobile) */}
@@ -124,9 +154,10 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
           {/* Logo & Brand Name (CENTER on mobile, LEFT on desktop) */}
           <div className="absolute left-1/2 -translate-x-1/2 md:static md:translate-x-0 flex-shrink-0 flex items-center z-0 md:z-auto">
             <Link to="/" className="flex items-center gap-2.5 transition-opacity hover:opacity-90 select-none">
-              <img src="/eduglobin_logo.png" alt="EduGlobin" className="h-9 sm:h-10 w-9 sm:w-10 object-cover rounded-full border border-[#ffdb4d] dark:bg-white p-0.5" />
-              <span className="text-xl sm:text-2xl font-extrabold tracking-tight select-none flex items-center text-black dark:text-white">
-                EduGlobin
+              <img src="/eduglobin_logo.png" alt="EduGlobin" className="h-9 sm:h-10 w-9 sm:w-10 object-cover rounded-full border-2 border-[#ffdb4d] dark:bg-white p-0.5 shadow-sm" />
+              <span className="text-xl sm:text-2xl font-extrabold tracking-tight select-none flex items-center">
+                <span className="text-slate-950 dark:text-white">Edu</span>
+                <span className="text-amber-600 dark:text-[#ffdb4d]">Globin</span>
               </span>
             </Link>
           </div>
@@ -154,7 +185,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
             {isOwner && (
               <Link
                 to="/owner/portal"
-                className="text-[#0f62fe] dark:text-[#00b4ff] font-bold text-sm transition-colors flex items-center gap-1.5"
+                className="text-amber-700 dark:text-[#ffdb4d] hover:text-amber-900 dark:hover:text-amber-300 font-bold text-sm transition-colors flex items-center gap-1.5"
               >
                 <span>Owner Portal</span>
               </Link>
@@ -170,11 +201,26 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
             )}
 
             <Link
-              to="/"
+              to="/about"
               className="text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white font-medium text-sm transition-colors"
             >
               About EduGlobin
             </Link>
+
+            
+
+            {isAdmin && (
+              <Link
+                to="/tracking"
+                className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 font-bold text-sm transition-colors flex items-center gap-1.5"
+              >
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span>Fairness & Surge</span>
+              </Link>
+            )}
           </div>
 
           {/* Mobile Right Controls: Language & Theme */}
@@ -217,7 +263,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
               <Link
                 to="/get-started"
                 id="nav-signin"
-                className="px-5 py-2 rounded-xl bg-[#0f62fe] hover:bg-[#0353e9] text-white text-sm font-semibold shadow-md shadow-[#0f62fe]/20 hover:shadow-lg transition-all cursor-pointer"
+                className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#ffdb4d] via-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 text-sm font-black shadow-md shadow-amber-500/25 border border-amber-500/50 hover:shadow-lg transition-all cursor-pointer"
               >
                 Sign In / Sign Up
               </Link>
@@ -230,30 +276,36 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
                 <div className="relative" ref={notifDropdownRef}>
                   <button onClick={() => setNotificationsOpen(!notificationsOpen)} className="relative text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors p-1" title="Notifications">
                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" /></svg>
-                    <span className="absolute top-0 right-0 flex h-3.5 w-3.5">
-                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-                      <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-500 border-2 border-white dark:border-slate-950 text-[8px] font-bold text-white items-center justify-center">2</span>
-                    </span>
+                    {unreadCount > 0 && (
+                      <span className="absolute top-0 right-0 flex h-3.5 w-3.5">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-500 border-2 border-white dark:border-slate-950 text-[8px] font-bold text-white items-center justify-center">{unreadCount}</span>
+                      </span>
+                    )}
                   </button>
                   
                   {notificationsOpen && (
-                    <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50">
+                    <div className="absolute right-0 mt-2 w-80 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50">
                       <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex justify-between items-center">
-                        <h3 className="font-bold text-sm text-slate-900 dark:text-white">Notifications</h3>
-                        <span className="text-[10px] font-bold text-[#0f62fe] dark:text-[#00b4ff] cursor-pointer hover:underline">Mark all as read</span>
+                        <h3 className="font-bold text-sm text-slate-900 dark:text-white">Notifications ({unreadCount} new)</h3>
+                        <button onClick={handleMarkAllAsRead} className="text-[10px] font-bold text-amber-600 dark:text-[#ffdb4d] hover:underline cursor-pointer">Mark all as read</button>
                       </div>
                       <div className="max-h-[300px] overflow-y-auto">
-                        <div className="px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer border-b border-slate-100 dark:border-slate-800/50">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-red-500 shrink-0"></span> Your seat is confirmed</p>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 pl-4">Pragati Study Point • Today, 4:30 PM</p>
-                        </div>
-                        <div className="px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer">
-                          <p className="text-xs font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-red-500 shrink-0"></span> Payment due soon</p>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400 pl-4">₹800 due in 2 days</p>
-                        </div>
+                        {notifications.map(n => (
+                          <div key={n.id} className="px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer border-b border-slate-100 dark:border-slate-800/50">
+                            <p className="text-xs font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
+                              {n.unread && <span className="w-2 h-2 rounded-full bg-red-500 shrink-0"></span>}
+                              <span>{n.title}</span>
+                            </p>
+                            <p className="text-[11px] text-slate-600 dark:text-slate-300 pl-4">{n.desc}</p>
+                            <p className="text-[10px] text-slate-400 dark:text-slate-500 pl-4 mt-0.5">{n.time}</p>
+                          </div>
+                        ))}
                       </div>
                       <div className="px-4 py-2 border-t border-slate-100 dark:border-slate-800 text-center">
-                        <span className="text-xs font-bold text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer transition-colors">View All Notifications</span>
+                        <button onClick={() => { setNotificationsOpen(false); setShowAllNotifsModal(true); }} className="text-xs font-bold text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white cursor-pointer transition-colors">
+                          View All Notifications (Past 3 Days) &rarr;
+                        </button>
                       </div>
                     </div>
                   )}
@@ -264,7 +316,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
                     onClick={() => setProfileDropdownOpen(!profileDropdownOpen)}
                     className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
                   >
-                    <span className="w-6 h-6 rounded-full bg-violet-600 text-white flex items-center justify-center text-[10px] font-bold">
+                    <span className="w-6 h-6 rounded-full bg-gradient-to-br from-[#ffdb4d] to-amber-500 text-slate-950 flex items-center justify-center text-[10px] font-black">
                       {(userEmail ? userEmail.charAt(0).toUpperCase() : 'S')}
                     </span>
                     <span>Account</span>
@@ -272,10 +324,10 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
                   </button>
 
                   {profileDropdownOpen && (
-                    <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50 text-xs">
+                    <div className="absolute right-0 mt-2 w-56 rounded-2xl bg-white dark:bg-[#0d111a] border border-amber-500/20 shadow-xl py-2 z-50 text-xs">
                       <div className="px-4 py-2 border-b border-slate-100 dark:border-slate-800">
                         <p className="font-bold text-slate-900 dark:text-white truncate">{userEmail ? userEmail.split('@')[0] : 'Student'}</p>
-                        <p className="text-[10px] text-violet-500 font-semibold uppercase">
+                        <p className="text-[10px] text-amber-600 dark:text-[#ffdb4d] font-semibold uppercase">
                           {userRole || 'Logged In Account'}
                         </p>
                       </div>
@@ -323,17 +375,13 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
             className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-40 transition-opacity"
             onClick={() => setIsOpen(false)}
           />
-          <div className="fixed inset-y-0 left-0 z-50 w-72 sm:w-80 bg-[#0c1327] border-r border-slate-800 text-slate-100 flex flex-col shadow-2xl">
+          <div className="fixed inset-y-0 left-0 z-50 w-72 sm:w-80 bg-[#0b0e14] border-r border-amber-500/20 text-slate-100 flex flex-col shadow-2xl">
             <div className="flex items-center justify-between p-4 border-b border-slate-800/80">
               <Link to="/" onClick={() => setIsOpen(false)} className="flex items-center gap-2">
-                <img src="/eduglobin_logo.png" alt="EduGlobin" className="h-8 w-8 object-cover rounded-full" />
+                <img src="/eduglobin_logo.png" alt="EduGlobin" className="h-8 w-8 object-cover rounded-full border border-[#ffdb4d]" />
                 <span className="text-lg font-black tracking-tight font-headers">
                   <span className="text-white">Edu</span>
-                  <span className="text-[#0f62fe]">Glob</span>
-                  <span className="relative inline-block text-[#0f62fe]">
-                    ı<span className="absolute -top-[2px] left-[2px] w-1.5 h-1.5 bg-[#ff9900] rounded-full"></span>
-                  </span>
-                  <span className="text-[#0f62fe]">n</span>
+                  <span className="text-[#ffdb4d]">Globin</span>
                 </span>
               </Link>
               <button
@@ -346,7 +394,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
             </div>
 
             <div className="p-4 border-b border-slate-800/80 bg-slate-900/40 flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-violet-600 text-white font-black text-sm flex items-center justify-center shrink-0 shadow-md shadow-violet-600/30">
+              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#ffdb4d] to-amber-500 text-slate-950 font-black text-sm flex items-center justify-center shrink-0 shadow-md shadow-amber-500/30">
                 {userEmail ? userEmail.charAt(0).toUpperCase() : (isGuest ? 'G' : 'S')}
               </div>
               <div className="min-w-0 flex-1">
@@ -365,7 +413,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
                   <Link
                     to="/dashboard"
                     onClick={() => setIsOpen(false)}
-                    className="flex items-center gap-3 px-3.5 py-3 rounded-2xl bg-[#1d2745] text-white font-extrabold border-l-4 border-violet-500 shadow-sm transition"
+                    className="flex items-center gap-3 px-3.5 py-3 rounded-2xl bg-amber-500/15 text-amber-300 font-extrabold border-l-4 border-[#ffdb4d] shadow-sm transition"
                   >
                     <span className="text-base">🏠</span>
                     <span>Dashboard</span>
@@ -438,6 +486,21 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
                 <span>About Us</span>
               </Link>
 
+              
+
+              {isAdmin && (
+              <Link
+                to="/tracking"
+                className="text-indigo-600 dark:text-indigo-400 hover:text-indigo-800 dark:hover:text-indigo-300 font-bold text-sm transition-colors flex items-center gap-1.5"
+              >
+                <span className="relative flex h-2 w-2">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                </span>
+                <span>Fairness & Surge</span>
+              </Link>
+            )}
+
               <Link
                 to="/"
                 onClick={() => setIsOpen(false)}
@@ -471,9 +534,9 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
               )}
             </div>
 
-            <div className="p-4 border-t border-slate-800/80 bg-gradient-to-br from-violet-950/40 to-slate-900">
+            <div className="p-4 border-t border-slate-800/80 bg-gradient-to-br from-amber-950/30 to-slate-950">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-violet-600/20 text-violet-400 flex items-center justify-center text-xl shrink-0 border border-violet-500/30">
+                <div className="w-10 h-10 rounded-2xl bg-amber-500/20 text-[#ffdb4d] flex items-center justify-center text-xl shrink-0 border border-amber-500/30">
                   📚
                 </div>
                 <div>

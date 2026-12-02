@@ -15,13 +15,13 @@ body {
   margin: 0;
   font-family: 'Inter', 'Noto Sans Devanagari', system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
-  background-color: #f6f8fc;
+  background-color: #fcfaf7;
   color: #0f172a;
   transition: background-color 300ms, color 300ms;
 }
 
 html.dark body {
-  background-color: #020617;
+  background-color: #070b14;
   color: #f8fafc;
 }
 
