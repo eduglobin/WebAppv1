@@ -1,5 +1,7 @@
 package com.eduglobin.booking;
 
+import com.eduglobin.admin.JobHeartbeatRegistry;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -19,6 +21,9 @@ public class OverstayDetectionJob {
     private final NotificationService notificationService;
     private final SeatQueueService queueService;
 
+    @Autowired(required = false)
+    private JobHeartbeatRegistry heartbeatRegistry;
+
     public OverstayDetectionJob(NamedParameterJdbcTemplate jdbcTemplate, 
                                 NotificationService notificationService,
                                 SeatQueueService queueService) {
@@ -32,6 +37,20 @@ public class OverstayDetectionJob {
 
     @Scheduled(fixedDelay = 60000)
     public void detectOverstays() {
+        long startMs = System.currentTimeMillis();
+        try {
+            runDetectOverstays();
+            if (heartbeatRegistry != null) {
+                heartbeatRegistry.recordSuccess("OverstayDetectionJob", System.currentTimeMillis() - startMs);
+            }
+        } catch (Exception ex) {
+            if (heartbeatRegistry != null) {
+                heartbeatRegistry.recordFailure("OverstayDetectionJob", System.currentTimeMillis() - startMs, ex.getMessage());
+            }
+        }
+    }
+
+    private void runDetectOverstays() {
         Instant now = Instant.now();
         Timestamp nowTs = Timestamp.from(now);
 
@@ -76,7 +95,7 @@ public class OverstayDetectionJob {
             notificationService.push(ownerId, String.format("Seat %s: time ended, still occupied", seatCode), 
                 Map.of("action", "OVERSTAY_ALERT", "bookingId", bookingId, "queueDepth", queueDepth));
                 
-            jdbcTemplate.update("INSERT INTO audit_logs (id, actor_id, actor_role, action, entity_type, entity_id, timestamp) VALUES (gen_random_uuid(), :ownerId, 'SYSTEM', 'OWNER_OVERSTAY_ALERT', 'booking', :bookingId, :now)",
+            jdbcTemplate.update("INSERT INTO audit_logs (id, actor_id, actor_role, action, entity_type, entity_id, created_at, timestamp) VALUES (gen_random_uuid(), :ownerId, 'SYSTEM', 'OWNER_OVERSTAY_ALERT', 'booking', :bookingId, :now, :now)",
                 new MapSqlParameterSource("ownerId", ownerId).addValue("bookingId", bookingId).addValue("now", nowTs));
         }
 
