@@ -3,6 +3,16 @@ name: Deploy
 on:
   push:
     branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      target_environment:
+        description: 'Environment to deploy after image build'
+        required: false
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
 
 jobs:
   build-and-push:
@@ -69,6 +79,10 @@ jobs:
           push: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
+          build-args: |
+            VITE_API_BASE_URL=${{ vars.VITE_API_BASE_URL || 'http://localhost:8080' }}
+            VITE_SUPABASE_URL=${{ vars.VITE_SUPABASE_URL || '' }}
+            VITE_SUPABASE_ANON_KEY=${{ secrets.VITE_SUPABASE_ANON_KEY || '' }}
           tags: |
             ghcr.io/${{ env.IMAGE_REPO }}/frontend:${{ github.sha }}
             ghcr.io/${{ env.IMAGE_REPO }}/frontend:latest
@@ -78,7 +92,7 @@ jobs:
     needs: build-and-push
     runs-on: ubuntu-latest
     environment: staging
-    if: false # Enable when STAGING_HOST secrets are configured
+    if: ${{ vars.ENABLE_STAGING_DEPLOY == 'true' || (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'staging') }}
     steps:
       - name: Deploy to staging via SSH
         uses: appleboy/ssh-action@v1
@@ -88,18 +102,20 @@ jobs:
           key: ${{ secrets.STAGING_SSH_KEY }}
           script: |
             cd /opt/eduglobin
-            export IMAGE_REPO=${{ github.repository }}
+            export IMAGE_REPO=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')
             export IMAGE_TAG=${{ github.sha }}
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d
             docker image prune -f
+            sleep 10
+            curl -fsS http://localhost:8080/actuator/health
 
   deploy-production:
     name: Deploy to Production (Manual Gate)
     needs: build-and-push
     runs-on: ubuntu-latest
     environment: production
-    if: false # Enable when PROD_HOST secrets are configured
+    if: ${{ vars.ENABLE_PROD_DEPLOY == 'true' || (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'production') }}
     steps:
       - name: Deploy to production via SSH
         uses: appleboy/ssh-action@v1
@@ -109,8 +125,10 @@ jobs:
           key: ${{ secrets.PROD_SSH_KEY }}
           script: |
             cd /opt/eduglobin
-            export IMAGE_REPO=${{ github.repository }}
+            export IMAGE_REPO=$(echo '${{ github.repository }}' | tr '[:upper:]' '[:lower:]')
             export IMAGE_TAG=${{ github.sha }}
             docker compose -f docker-compose.prod.yml pull
             docker compose -f docker-compose.prod.yml up -d
             docker image prune -f
+            sleep 10
+            curl -fsS http://localhost:8080/actuator/health
