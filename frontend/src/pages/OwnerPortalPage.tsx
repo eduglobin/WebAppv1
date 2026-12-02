@@ -5,6 +5,7 @@ import jsQR from 'jsqr';
 import { supabase } from '../lib/supabase';
 import { api } from '../lib/api';
 import Navbar from '../components/Navbar';
+import { useTheme } from '../theme/ThemeContext';
 
 const CITY_TO_STATE_MAP: Record<string, string> = {
   'indore': 'Madhya Pradesh',
@@ -230,6 +231,7 @@ interface StudentRecord {
 export default function OwnerPortalPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const { resolvedTheme, setTheme } = useTheme();
   const [activeTab, setActiveTab] = useState<'onboarding' | 'desk' | 'crm' | 'fees' | 'walkin' | 'scanner' | 'circulation' | 'reports' | 'master-audit' | 'complaints' | 'requests' | 'manage-students'>('fees');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
 
@@ -404,7 +406,7 @@ export default function OwnerPortalPage() {
   // Module 14 / Screenshot 2 Interactive Seat State
   const [selectedSeatInfo, setSelectedSeatInfo] = useState<{
     code: string;
-    status: 'ONLINE' | 'WALKIN' | 'AVAILABLE' | 'WAITING' | 'IN_USE';
+    status: 'ONLINE' | 'WALKIN' | 'AVAILABLE' | 'WAITING' | 'IN_USE' | 'TEMPORARY_OUT';
     name?: string;
     phone?: string;
     aadhaar?: string;
@@ -423,6 +425,8 @@ export default function OwnerPortalPage() {
     city?: string;
     isEmergency?: boolean;
     isEmergencyUnlocked?: boolean;
+    isTemporarilyOut?: boolean;
+    steppedOutReason?: string;
   } | null>(null);
 
   // 4% Emergency Quota Reserve Unlocked Seats Map
@@ -1060,6 +1064,7 @@ export default function OwnerPortalPage() {
 
   // Live Seats & Check-in Modal State
   const [liveSeats, setLiveSeats] = useState<any[]>([]);
+  const [queueEntries, setQueueEntries] = useState<any[]>([]);
 
   // Default seat selection for reports when seats become available
   useEffect(() => {
@@ -1472,7 +1477,7 @@ export default function OwnerPortalPage() {
         loadOwnerData(session.user.id);
       } else {
         // Dev session fallback for local testing
-        const mockSession = { user: { id: '00000000-0000-0000-0000-000000000002', email: 'owner@eduglobin.com' } };
+        const mockSession = { user: { id: 'ba56ac57-5ff1-4a3d-9004-7070309f3218', email: 'iitbhilai@iitbhilai.ac.in' } };
         setSession(mockSession);
         loadOwnerData(mockSession.user.id);
       }
@@ -1481,12 +1486,18 @@ export default function OwnerPortalPage() {
 
   const fetchLiveSeats = async (libId: string) => {
     try {
-      const { data } = await api.get(`/api/v1/partner/libraries/${libId}/seats/live`);
-      if (data?.success && data.data) {
-        setLiveSeats(data.data);
+      const [seatsRes, queueRes] = await Promise.allSettled([
+        api.get(`/api/v1/partner/libraries/${libId}/seats/live`),
+        api.get(`/api/v1/partner/libraries/${libId}/queue`),
+      ]);
+      if (seatsRes.status === 'fulfilled' && seatsRes.value.data?.success && seatsRes.value.data.data) {
+        setLiveSeats(seatsRes.value.data.data);
+      }
+      if (queueRes.status === 'fulfilled' && queueRes.value.data?.success && Array.isArray(queueRes.value.data.data)) {
+        setQueueEntries(queueRes.value.data.data);
       }
     } catch (e) {
-      console.error('Failed to fetch live seats', e);
+      console.error('Failed to fetch live seats / waiting queue', e);
     }
   };
 
@@ -1959,7 +1970,7 @@ export default function OwnerPortalPage() {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center text-white text-sm">
         <div className="flex flex-col items-center gap-3">
-          <div className="w-8 h-8 border-2 border-violet-500 border-t-transparent rounded-full animate-spin"></div>
+          <div className="w-8 h-8 border-2 border-amber-500 border-t-transparent rounded-full animate-spin"></div>
           <p className="text-slate-400">Loading your library profile...</p>
         </div>
       </div>
@@ -1979,12 +1990,12 @@ export default function OwnerPortalPage() {
     );
 
     return (
-      <div className="min-h-screen bg-[#f8fafc] dark:bg-[#070b14] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-300">
+      <div className="min-h-screen bg-[#fcfaf7] dark:bg-[#070b14] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-300">
         <Navbar />
 
         <main className="flex-1 max-w-4xl w-full mx-auto px-4 py-10 space-y-8">
           <div className="text-center space-y-2">
-            <span className="px-3.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:text-violet-400 border border-violet-200 dark:border-violet-800">
+            <span className="px-3.5 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 border border-amber-200 dark:border-amber-800">
               Partner Onboarding · Space Certification
             </span>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white font-headers">
@@ -1999,7 +2010,7 @@ export default function OwnerPortalPage() {
             {/* ─── 1. Basic Library Details & Contact ─── */}
             <div className="space-y-4">
               <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-extrabold flex items-center justify-center">1</span>
+                <span className="w-6 h-6 rounded-full bg-[#ffdb4d] text-slate-950 text-xs font-extrabold flex items-center justify-center">1</span>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Basic Library Details & Contact
                 </h3>
@@ -2015,7 +2026,7 @@ export default function OwnerPortalPage() {
                   value={formData.name}
                   onChange={e => setFormData({ ...formData, name: e.target.value })}
                   placeholder="e.g. Pragati UPSC Study Point"
-                  className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-violet-500 focus:outline-none transition"
+                  className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-amber-500 focus:outline-none transition"
                 />
               </div>
 
@@ -2030,7 +2041,7 @@ export default function OwnerPortalPage() {
                     value={formData.email}
                     onChange={e => setFormData({ ...formData, email: e.target.value })}
                     placeholder="e.g. library.manager@eduglobin.com"
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-violet-500 focus:outline-none transition"
+                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-amber-500 focus:outline-none transition"
                   />
                 </div>
                 <div>
@@ -2043,7 +2054,7 @@ export default function OwnerPortalPage() {
                     value={formData.contactNumber}
                     onChange={e => setFormData({ ...formData, contactNumber: e.target.value })}
                     placeholder="+91 98260 12345"
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm font-mono focus:border-violet-500 focus:outline-none transition"
+                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm font-mono focus:border-amber-500 focus:outline-none transition"
                   />
                 </div>
               </div>
@@ -2068,7 +2079,7 @@ export default function OwnerPortalPage() {
                       setFormData({ ...formData, city: val, state: newState });
                     }}
                     placeholder="e.g. Indore, Kota, Delhi"
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-violet-500 focus:outline-none transition"
+                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-amber-500 focus:outline-none transition"
                   />
                 </div>
                 <div>
@@ -2079,7 +2090,7 @@ export default function OwnerPortalPage() {
                     required
                     value={formData.state}
                     onChange={e => setFormData({ ...formData, state: e.target.value })}
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-violet-500 focus:outline-none transition"
+                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-amber-500 focus:outline-none transition"
                   >
                     <option value="">Select State</option>
                     {[
@@ -2104,7 +2115,7 @@ export default function OwnerPortalPage() {
                     value={formData.locality}
                     onChange={e => setFormData({ ...formData, locality: e.target.value })}
                     placeholder="e.g. Bhawarkua Circle"
-                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-violet-500 focus:outline-none transition"
+                    className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-amber-500 focus:outline-none transition"
                   />
                 </div>
               </div>
@@ -2120,7 +2131,7 @@ export default function OwnerPortalPage() {
                   value={formData.address}
                   onChange={e => setFormData({ ...formData, address: e.target.value })}
                   placeholder="Plot / Floor, Street, Landmark, Pin code"
-                  className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-violet-500 focus:outline-none transition"
+                  className="w-full p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] text-sm focus:border-amber-500 focus:outline-none transition"
                 />
               </div>
 
@@ -2132,7 +2143,7 @@ export default function OwnerPortalPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <label className={`p-3 rounded-xl border cursor-pointer text-xs transition flex flex-col justify-between ${
                     formData.libraryCategory === 'PRIVATE'
-                      ? 'border-violet-500 bg-violet-500/10 text-violet-600 dark:text-violet-300 font-bold'
+                      ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-300 font-bold'
                       : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                   }`}>
                     <div className="flex items-center gap-2 mb-1">
@@ -2141,7 +2152,7 @@ export default function OwnerPortalPage() {
                         name="libCategory"
                         checked={formData.libraryCategory === 'PRIVATE'}
                         onChange={() => setFormData({ ...formData, libraryCategory: 'PRIVATE' })}
-                        className="accent-violet-600"
+                        className="accent-amber-600"
                       />
                       <span>🏢 Private / Commercial</span>
                     </div>
@@ -2212,14 +2223,14 @@ export default function OwnerPortalPage() {
                 </div>
 
                 {/* Visitor Passes Toggle */}
-                <div className="mt-3 p-3.5 rounded-xl bg-violet-500/10 border border-violet-500/30 flex items-center justify-between">
+                <div className="mt-3 p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <input
                       type="checkbox"
                       id="allowVisitorPasses"
                       checked={formData.allowVisitorPasses}
                       onChange={e => setFormData({ ...formData, allowVisitorPasses: e.target.checked })}
-                      className="w-4.5 h-4.5 accent-violet-600 rounded cursor-pointer"
+                      className="w-4.5 h-4.5 accent-amber-600 rounded cursor-pointer"
                     />
                     <div>
                       <label htmlFor="allowVisitorPasses" className="text-xs font-extrabold text-slate-800 dark:text-slate-200 cursor-pointer block">
@@ -2261,7 +2272,7 @@ export default function OwnerPortalPage() {
             {/* ─── 2. Capacity & Discussion Room ─── */}
             <div className="space-y-4 pt-2">
               <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-extrabold flex items-center justify-center">2</span>
+                <span className="w-6 h-6 rounded-full bg-[#ffdb4d] text-slate-950 text-xs font-extrabold flex items-center justify-center">2</span>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Capacity & Discussion Room
                 </h3>
@@ -2378,7 +2389,7 @@ export default function OwnerPortalPage() {
                   <button
                     type="button"
                     onClick={() => setShowAddSeatType(!showAddSeatType)}
-                    className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow transition flex items-center gap-1 cursor-pointer"
+                    className="px-3 py-1.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow transition flex items-center gap-1 cursor-pointer"
                   >
                     <span>{showAddSeatType ? '✕ Cancel' : '+ Add Seat Type'}</span>
                   </button>
@@ -2386,7 +2397,7 @@ export default function OwnerPortalPage() {
 
                 {/* Add Seat Type Form - Name, Icon & Number of Seats (No Price Fields) */}
                 {showAddSeatType && (
-                  <div className="p-4 rounded-xl bg-white dark:bg-[#161f36] border border-violet-200 dark:border-violet-800/60 space-y-3">
+                  <div className="p-4 rounded-xl bg-white dark:bg-[#161f36] border border-amber-200 dark:border-amber-800/60 space-y-3">
                     <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
                       <div className="sm:col-span-2">
                         <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -2469,7 +2480,7 @@ export default function OwnerPortalPage() {
                       <div key={type.id} className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161f36] flex items-center gap-2 shadow-sm">
                         <span className="text-sm">{type.icon}</span>
                         <span className="text-xs font-bold text-slate-800 dark:text-slate-200">{type.name}</span>
-                        <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-violet-100 dark:bg-violet-950 text-violet-700 dark:text-violet-300 font-mono">
+                        <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 font-mono">
                           {type.seatCount || 5} seat{(type.seatCount || 5) !== 1 ? 's' : ''}
                         </span>
                         <button
@@ -2509,13 +2520,13 @@ export default function OwnerPortalPage() {
                       id="discRoom"
                       checked={formData.hasDiscussionRoom}
                       onChange={e => setFormData({ ...formData, hasDiscussionRoom: e.target.checked })}
-                      className="w-4 h-4 accent-violet-600 rounded cursor-pointer"
+                      className="w-4 h-4 accent-amber-600 rounded cursor-pointer"
                     />
                     <label htmlFor="discRoom" className="text-xs font-bold text-slate-800 dark:text-slate-200 cursor-pointer">
                       Group Discussion Room Available (Sound-Dampened)
                     </label>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
                     Collaborative Study
                   </span>
                 </div>
@@ -2542,19 +2553,19 @@ export default function OwnerPortalPage() {
             {/* ─── 3. Facilities, Amenities & Books Inventory ─── */}
             <div className="space-y-4 pt-2">
               <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-extrabold flex items-center justify-center">3</span>
+                <span className="w-6 h-6 rounded-full bg-[#ffdb4d] text-slate-950 text-xs font-extrabold flex items-center justify-center">3</span>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Facilities & Books Library Data
                 </h3>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-violet-500/50 transition">
+                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-amber-500/50 transition">
                   <input
                     type="checkbox"
                     checked={formData.wifiAvailable}
                     onChange={e => setFormData({ ...formData, wifiAvailable: e.target.checked })}
-                    className="w-4 h-4 accent-violet-600 rounded"
+                    className="w-4 h-4 accent-amber-600 rounded"
                   />
                   <div className="text-xs">
                     <span className="font-bold text-slate-800 dark:text-slate-200 block">High-Speed WiFi</span>
@@ -2562,12 +2573,12 @@ export default function OwnerPortalPage() {
                   </div>
                 </label>
 
-                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-violet-500/50 transition">
+                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-amber-500/50 transition">
                   <input
                     type="checkbox"
                     checked={formData.acAvailable}
                     onChange={e => setFormData({ ...formData, acAvailable: e.target.checked })}
-                    className="w-4 h-4 accent-violet-600 rounded"
+                    className="w-4 h-4 accent-amber-600 rounded"
                   />
                   <div className="text-xs">
                     <span className="font-bold text-slate-800 dark:text-slate-200 block">Air Conditioning (AC)</span>
@@ -2575,12 +2586,12 @@ export default function OwnerPortalPage() {
                   </div>
                 </label>
 
-                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-violet-500/50 transition">
+                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-amber-500/50 transition">
                   <input
                     type="checkbox"
                     checked={formData.cctvAvailable}
                     onChange={e => setFormData({ ...formData, cctvAvailable: e.target.checked })}
-                    className="w-4 h-4 accent-violet-600 rounded"
+                    className="w-4 h-4 accent-amber-600 rounded"
                   />
                   <div className="text-xs">
                     <span className="font-bold text-slate-800 dark:text-slate-200 block">24/7 CCTV Surveillance</span>
@@ -2588,12 +2599,12 @@ export default function OwnerPortalPage() {
                   </div>
                 </label>
 
-                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-violet-500/50 transition">
+                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-amber-500/50 transition">
                   <input
                     type="checkbox"
                     checked={formData.powerBackupAvailable}
                     onChange={e => setFormData({ ...formData, powerBackupAvailable: e.target.checked })}
-                    className="w-4 h-4 accent-violet-600 rounded"
+                    className="w-4 h-4 accent-amber-600 rounded"
                   />
                   <div className="text-xs">
                     <span className="font-bold text-slate-800 dark:text-slate-200 block">Power Backup (UPS / Inverter)</span>
@@ -2601,12 +2612,12 @@ export default function OwnerPortalPage() {
                   </div>
                 </label>
 
-                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-violet-500/50 transition">
+                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-amber-500/50 transition">
                   <input
                     type="checkbox"
                     checked={formData.waterDispenserAvailable}
                     onChange={e => setFormData({ ...formData, waterDispenserAvailable: e.target.checked })}
-                    className="w-4 h-4 accent-violet-600 rounded"
+                    className="w-4 h-4 accent-amber-600 rounded"
                   />
                   <div className="text-xs">
                     <span className="font-bold text-slate-800 dark:text-slate-200 block">RO Water Dispenser</span>
@@ -2614,12 +2625,12 @@ export default function OwnerPortalPage() {
                   </div>
                 </label>
 
-                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-violet-500/50 transition">
+                <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-amber-500/50 transition">
                   <input
                     type="checkbox"
                     checked={formData.newspaperAvailable}
                     onChange={e => setFormData({ ...formData, newspaperAvailable: e.target.checked })}
-                    className="w-4 h-4 accent-violet-600 rounded"
+                    className="w-4 h-4 accent-amber-600 rounded"
                   />
                   <div className="text-xs">
                     <span className="font-bold text-slate-800 dark:text-slate-200 block">Daily Newspapers & Magazines</span>
@@ -2674,7 +2685,7 @@ export default function OwnerPortalPage() {
             {/* ─── 4. Base Pricing & Lockers ─── */}
             <div className="space-y-4 pt-2">
               <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-extrabold flex items-center justify-center">4</span>
+                <span className="w-6 h-6 rounded-full bg-[#ffdb4d] text-slate-950 text-xs font-extrabold flex items-center justify-center">4</span>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Base Pricing &amp; Lockers Service
                 </h3>
@@ -2728,7 +2739,7 @@ export default function OwnerPortalPage() {
                       <label
                         className={`p-3.5 rounded-xl border cursor-pointer transition flex flex-col justify-between ${
                           formData.pricingModel === 'BY_SEAT_TYPE'
-                            ? 'border-violet-500 bg-violet-50/50 dark:bg-violet-950/20 text-slate-900 dark:text-white ring-1 ring-violet-500'
+                            ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 text-slate-900 dark:text-white ring-1 ring-amber-500'
                             : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161f36] text-slate-600 dark:text-slate-400'
                         }`}
                       >
@@ -2738,7 +2749,7 @@ export default function OwnerPortalPage() {
                             name="pricingModel"
                             checked={formData.pricingModel === 'BY_SEAT_TYPE'}
                             onChange={() => setFormData({ ...formData, pricingModel: 'BY_SEAT_TYPE' })}
-                            className="accent-violet-600"
+                            className="accent-amber-600"
                           />
                           <span className="text-xs font-bold">Pricing by Seat Type (Automatic)</span>
                         </div>
@@ -2750,7 +2761,7 @@ export default function OwnerPortalPage() {
                       <label
                         className={`p-3.5 rounded-xl border cursor-pointer transition flex flex-col justify-between ${
                           formData.pricingModel === 'CUSTOM_SEAT'
-                            ? 'border-violet-500 bg-violet-50/50 dark:bg-violet-950/20 text-slate-900 dark:text-white ring-1 ring-violet-500'
+                            ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/20 text-slate-900 dark:text-white ring-1 ring-amber-500'
                             : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#161f36] text-slate-600 dark:text-slate-400'
                         }`}
                       >
@@ -2760,7 +2771,7 @@ export default function OwnerPortalPage() {
                             name="pricingModel"
                             checked={formData.pricingModel === 'CUSTOM_SEAT'}
                             onChange={() => setFormData({ ...formData, pricingModel: 'CUSTOM_SEAT' })}
-                            className="accent-violet-600"
+                            className="accent-amber-600"
                           />
                           <span className="text-xs font-bold">Custom Seat-Level Pricing</span>
                         </div>
@@ -2880,8 +2891,8 @@ export default function OwnerPortalPage() {
                       <p className="text-[11px] text-slate-500">Base pricing rates for custom seat categories created in Section 2</p>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         {formData.customSeatTypes.map(cType => (
-                          <div key={cType.id} className="p-3 rounded-xl border border-violet-200 dark:border-violet-800 bg-white dark:bg-[#161f36] space-y-2">
-                            <span className="text-xs font-bold text-violet-700 dark:text-violet-300 block">{cType.icon} {cType.name}</span>
+                          <div key={cType.id} className="p-3 rounded-xl border border-amber-200 dark:border-amber-800 bg-white dark:bg-[#161f36] space-y-2">
+                            <span className="text-xs font-bold text-amber-700 dark:text-amber-300 block">{cType.icon} {cType.name}</span>
                             <div className="grid grid-cols-2 gap-2">
                               <div>
                                 <label className="text-[10px] font-semibold text-slate-500 block mb-0.5">Daily Pass (₹)</label>
@@ -2955,7 +2966,7 @@ export default function OwnerPortalPage() {
                       key={item.id}
                       className={`p-3.5 rounded-2xl border cursor-pointer transition flex flex-col justify-between ${
                         formData.lockerMode === item.id
-                          ? 'border-violet-600 bg-violet-50/50 dark:bg-violet-950/20 text-violet-950 dark:text-violet-100 ring-2 ring-violet-500/20'
+                          ? 'border-amber-600 bg-amber-50/50 dark:bg-amber-950/20 text-amber-950 dark:text-amber-100 ring-2 ring-amber-500/20'
                           : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] hover:border-slate-300'
                       }`}
                     >
@@ -2967,7 +2978,7 @@ export default function OwnerPortalPage() {
                           value={item.id}
                           checked={formData.lockerMode === item.id}
                           onChange={() => setFormData({ ...formData, lockerMode: item.id as any })}
-                          className="w-4 h-4 accent-violet-600"
+                          className="w-4 h-4 accent-amber-600"
                         />
                       </div>
                       <span className="text-[11px] text-slate-500 dark:text-slate-400">{item.desc}</span>
@@ -2980,7 +2991,7 @@ export default function OwnerPortalPage() {
             {/* ─── 5. Layout Generation & Blueprint ─── */}
             <div className="space-y-4 pt-2">
               <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-extrabold flex items-center justify-center">5</span>
+                <span className="w-6 h-6 rounded-full bg-[#ffdb4d] text-slate-950 text-xs font-extrabold flex items-center justify-center">5</span>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Seat Blueprint & Layout Options ({formData.totalSeats} Desks)
                 </h3>
@@ -3001,7 +3012,7 @@ export default function OwnerPortalPage() {
                     onClick={() => setFormData({ ...formData, layoutOption: opt.id as any })}
                     className={`p-3 rounded-2xl border text-left transition flex flex-col justify-between cursor-pointer ${
                       formData.layoutOption === opt.id
-                        ? 'border-violet-600 bg-violet-50/50 dark:bg-violet-950/20 ring-2 ring-violet-500/20'
+                        ? 'border-amber-600 bg-amber-50/50 dark:bg-amber-950/20 ring-2 ring-amber-500/20'
                         : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] hover:border-slate-300'
                     }`}
                   >
@@ -3017,14 +3028,14 @@ export default function OwnerPortalPage() {
               {/* Layout Content: Visual Interactive Preview or Custom File Upload */}
               {formData.layoutOption === 'CUSTOM_UPLOAD' ? (
                 <div className="p-6 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-[#12192c]/50 text-center space-y-3">
-                  <div className="w-12 h-12 mx-auto rounded-full bg-violet-100 dark:bg-violet-950/60 text-violet-600 dark:text-violet-400 flex items-center justify-center text-xl">
+                  <div className="w-12 h-12 mx-auto rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center text-xl">
                     📑
                   </div>
                   <div>
                     <h4 className="text-xs font-bold text-slate-900 dark:text-white">Upload Custom Floor Plan / Blueprint File</h4>
                     <p className="text-[11px] text-slate-500 mt-0.5">Supports PDF, PNG, JPG, or CAD exports (Max 15MB)</p>
                   </div>
-                  <label className="inline-block px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs cursor-pointer shadow transition">
+                  <label className="inline-block px-4 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs cursor-pointer shadow transition">
                     Select Blueprint File
                     <input
                       type="file"
@@ -3060,7 +3071,7 @@ export default function OwnerPortalPage() {
                       <span className="text-[10px] text-slate-500">Click any seat to customize it (Sofa, Girls Only, Free)</span>
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono text-violet-500 font-bold">
+                    <span className="text-[10px] font-mono text-amber-500 font-bold">
                       {formData.layoutOption.replace('GENERATED_', '')}
                     </span>
                   </div>
@@ -3135,7 +3146,7 @@ export default function OwnerPortalPage() {
                             <span key={cs.id} className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
                               !cs.isMatched
                                 ? 'bg-amber-100 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
-                                : 'bg-violet-100 dark:bg-violet-950/30 text-violet-700 dark:text-violet-300'
+                                : 'bg-amber-100 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300'
                             }`}>
                               {cs.icon} {cs.name}: {cs.marked}/{cs.declared} Marked {cs.isMatched ? '✓' : '⚠️'}
                             </span>
@@ -3194,9 +3205,9 @@ export default function OwnerPortalPage() {
                           bgClass = 'bg-pink-50 dark:bg-pink-950/30';
                           textClass = 'text-pink-700 dark:text-pink-300';
                         } else if (customName || customIcon) {
-                          borderClass = 'border-violet-300 dark:border-violet-800/60';
-                          bgClass = 'bg-violet-50 dark:bg-violet-950/30';
-                          textClass = 'text-violet-700 dark:text-violet-300';
+                          borderClass = 'border-amber-300 dark:border-amber-800/60';
+                          bgClass = 'bg-amber-50 dark:bg-amber-950/30';
+                          textClass = 'text-amber-700 dark:text-amber-300';
                         } else if (isSofa) {
                           borderClass = 'border-amber-300 dark:border-amber-800/60';
                           bgClass = 'bg-amber-50 dark:bg-amber-950/30';
@@ -3211,7 +3222,7 @@ export default function OwnerPortalPage() {
                           <div
                             key={idx}
                             onClick={() => setSelectedSeatForOverride(seat.seatCode)}
-                            className={`p-2 rounded-lg border text-center font-mono text-[11px] font-bold cursor-pointer hover:ring-2 hover:ring-violet-400 transition-all ${borderClass} ${bgClass} ${textClass}`}
+                            className={`p-2 rounded-lg border text-center font-mono text-[11px] font-bold cursor-pointer hover:ring-2 hover:ring-amber-400 transition-all ${borderClass} ${bgClass} ${textClass}`}
                           >
                             {seat.seatCode}
                             <div className="flex justify-center gap-1 mt-1">
@@ -3272,7 +3283,7 @@ export default function OwnerPortalPage() {
                               }))}
                               className={`p-2 rounded-lg text-xs font-bold border text-left transition ${
                                 !seatOverrides[selectedSeatForOverride]?.isSofa && (!seatOverrides[selectedSeatForOverride]?.seatType || seatOverrides[selectedSeatForOverride]?.seatType === 'STANDARD')
-                                  ? 'border-violet-500 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300'
+                                  ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
                                   : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                               }`}
                             >
@@ -3318,7 +3329,7 @@ export default function OwnerPortalPage() {
                                 }))}
                                 className={`p-2 rounded-lg text-xs font-bold border text-left transition ${
                                   seatOverrides[selectedSeatForOverride]?.seatType === cType.id
-                                    ? 'border-violet-500 bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300'
+                                    ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300'
                                     : 'border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
                                 }`}
                               >
@@ -3401,7 +3412,7 @@ export default function OwnerPortalPage() {
             {/* ─── 6. Time-wise Shift Configuration ─── */}
             <div className="space-y-4 pt-2">
               <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-extrabold flex items-center justify-center">6</span>
+                <span className="w-6 h-6 rounded-full bg-[#ffdb4d] text-slate-950 text-xs font-extrabold flex items-center justify-center">6</span>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Time-wise Shifts & Pricing Configuration
                 </h3>
@@ -3424,7 +3435,7 @@ export default function OwnerPortalPage() {
                               type="text"
                               value={sh.shiftName}
                               onChange={e => setOnboardingShifts(prev => prev.map((s, i) => i === idx ? { ...s, shiftName: e.target.value } : s))}
-                              className="text-xs font-bold bg-transparent text-slate-900 dark:text-white border-b border-transparent focus:border-violet-500 focus:outline-none w-36 truncate"
+                              className="text-xs font-bold bg-transparent text-slate-900 dark:text-white border-b border-transparent focus:border-amber-500 focus:outline-none w-36 truncate"
                               placeholder="Shift Name"
                             />
                           </div>
@@ -3433,14 +3444,14 @@ export default function OwnerPortalPage() {
                               type="time"
                               value={sh.startTime}
                               onChange={e => setOnboardingShifts(prev => prev.map((s, i) => i === idx ? { ...s, startTime: e.target.value } : s))}
-                              className="text-[11px] font-mono bg-transparent text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-0.5 focus:outline-none focus:border-violet-500"
+                              className="text-[11px] font-mono bg-transparent text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-0.5 focus:outline-none focus:border-amber-500"
                             />
                             <span className="text-slate-400 text-xs">to</span>
                             <input
                               type="time"
                               value={sh.endTime}
                               onChange={e => setOnboardingShifts(prev => prev.map((s, i) => i === idx ? { ...s, endTime: e.target.value } : s))}
-                              className="text-[11px] font-mono bg-transparent text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-0.5 focus:outline-none focus:border-violet-500"
+                              className="text-[11px] font-mono bg-transparent text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700 rounded-lg px-1.5 py-0.5 focus:outline-none focus:border-amber-500"
                             />
                           </div>
                         </div>
@@ -3453,7 +3464,7 @@ export default function OwnerPortalPage() {
                                   type="number"
                                   value={sh.dailyPrice}
                                   onChange={e => setOnboardingShifts(prev => prev.map((s, i) => i === idx ? { ...s, dailyPrice: parseInt(e.target.value) || 0 } : s))}
-                                  className="w-16 text-xs font-bold font-mono text-center bg-white dark:bg-[#161f36] border border-slate-200 dark:border-slate-700 rounded-lg p-1 focus:border-violet-500 focus:outline-none"
+                                  className="w-16 text-xs font-bold font-mono text-center bg-white dark:bg-[#161f36] border border-slate-200 dark:border-slate-700 rounded-lg p-1 focus:border-amber-500 focus:outline-none"
                                 />
                                 <span className="text-[10px] text-slate-400">/day</span>
                               </div>
@@ -3463,7 +3474,7 @@ export default function OwnerPortalPage() {
                                   type="number"
                                   value={sh.monthlyPrice}
                                   onChange={e => setOnboardingShifts(prev => prev.map((s, i) => i === idx ? { ...s, monthlyPrice: parseInt(e.target.value) || 0 } : s))}
-                                  className="w-16 text-xs font-bold font-mono text-center bg-white dark:bg-[#161f36] border border-slate-200 dark:border-slate-700 rounded-lg p-1 focus:border-violet-500 focus:outline-none"
+                                  className="w-16 text-xs font-bold font-mono text-center bg-white dark:bg-[#161f36] border border-slate-200 dark:border-slate-700 rounded-lg p-1 focus:border-amber-500 focus:outline-none"
                                 />
                                 <span className="text-[10px] text-slate-400">/mo</span>
                               </div>
@@ -3486,13 +3497,13 @@ export default function OwnerPortalPage() {
                           <button
                             type="button"
                             onClick={() => setExpandedShiftIds(prev => ({ ...prev, [sh.id]: !prev[sh.id] }))}
-                            className="text-xs font-bold text-violet-600 dark:text-violet-400 hover:underline flex items-center gap-1.5 cursor-pointer"
+                            className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1.5 cursor-pointer"
                           >
                             <span>{isExpanded ? '▲ Hide Seat Type Pricing Breakdown' : '▼ Expand & Customize Seat Type Pricing'}</span>
                           </button>
 
                           {isExpanded && (
-                            <div className="mt-3 p-3.5 rounded-xl bg-white dark:bg-[#161f36] border border-violet-200 dark:border-violet-800/60 space-y-3">
+                            <div className="mt-3 p-3.5 rounded-xl bg-white dark:bg-[#161f36] border border-amber-200 dark:border-amber-800/60 space-y-3">
                               <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
                                 Custom Seat Category Prices for {sh.shiftName}
                               </h4>
@@ -3541,8 +3552,8 @@ export default function OwnerPortalPage() {
 
                                 {/* Custom Seat Types */}
                                 {formData.customSeatTypes.map(cType => (
-                                  <div key={cType.id} className="p-2.5 rounded-lg border border-violet-200 dark:border-violet-800 bg-violet-50/50 dark:bg-violet-950/20 space-y-2">
-                                    <span className="text-xs font-bold text-violet-700 dark:text-violet-300 block">{cType.icon} {cType.name}</span>
+                                  <div key={cType.id} className="p-2.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20 space-y-2">
+                                    <span className="text-xs font-bold text-amber-700 dark:text-amber-300 block">{cType.icon} {cType.name}</span>
                                     <div className="grid grid-cols-2 gap-2">
                                       <div>
                                         <label className="text-[10px] font-semibold text-slate-500 block">Daily (₹)</label>
@@ -3593,7 +3604,7 @@ export default function OwnerPortalPage() {
 
               {/* Add New Shift */}
               {showAddShiftForm ? (
-                <div className="p-4 rounded-2xl border border-violet-200 dark:border-violet-800/60 bg-violet-50/50 dark:bg-violet-950/20 space-y-3">
+                <div className="p-4 rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/50 dark:bg-amber-950/20 space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="sm:col-span-2">
                       <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">Shift Name</label>
@@ -3646,7 +3657,7 @@ export default function OwnerPortalPage() {
                 <button
                   type="button"
                   onClick={() => setShowAddShiftForm(true)}
-                  className="w-full py-2.5 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-violet-500 hover:text-violet-600 dark:hover:text-violet-400 text-xs font-bold transition"
+                  className="w-full py-2.5 rounded-xl border-2 border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:border-amber-500 hover:text-amber-600 dark:hover:text-amber-400 text-xs font-bold transition"
                 >
                   + Add Custom Shift
                 </button>
@@ -3656,7 +3667,7 @@ export default function OwnerPortalPage() {
             {/* ─── 7. Document of Proof (PDF & Number) ─── */}
             <div className="space-y-4 pt-2">
               <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-extrabold flex items-center justify-center">7</span>
+                <span className="w-6 h-6 rounded-full bg-[#ffdb4d] text-slate-950 text-xs font-extrabold flex items-center justify-center">7</span>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Document of Proof (PDF & License ID)
                 </h3>
@@ -3739,7 +3750,7 @@ export default function OwnerPortalPage() {
             {/* ─── 8. Student Identity & KYC Requirements ─── */}
             <div className="space-y-4 pt-2">
               <div className="flex items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
-                <span className="w-6 h-6 rounded-full bg-violet-600 text-white text-xs font-extrabold flex items-center justify-center">8</span>
+                <span className="w-6 h-6 rounded-full bg-[#ffdb4d] text-slate-950 text-xs font-extrabold flex items-center justify-center">8</span>
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                   Student Identity &amp; Verification Requirements (KYC)
                 </h3>
@@ -3797,12 +3808,12 @@ export default function OwnerPortalPage() {
                     </p>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1220] cursor-pointer hover:border-violet-500/50 transition">
+                      <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1220] cursor-pointer hover:border-amber-500/50 transition">
                         <input
                           type="checkbox"
                           checked={identityConfig.requireAadhaarLast4}
                           onChange={e => setIdentityConfig(prev => ({ ...prev, requireAadhaarLast4: e.target.checked, fastPathZeroFields: false }))}
-                          className="w-4 h-4 accent-violet-600 rounded"
+                          className="w-4 h-4 accent-amber-600 rounded"
                         />
                         <div className="text-xs">
                           <span className="font-bold text-slate-800 dark:text-slate-200 block">🪪 Aadhaar Last 4 Digits</span>
@@ -3810,12 +3821,12 @@ export default function OwnerPortalPage() {
                         </div>
                       </label>
 
-                      <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1220] cursor-pointer hover:border-violet-500/50 transition">
+                      <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1220] cursor-pointer hover:border-amber-500/50 transition">
                         <input
                           type="checkbox"
                           checked={identityConfig.requirePanMasked}
                           onChange={e => setIdentityConfig(prev => ({ ...prev, requirePanMasked: e.target.checked, fastPathZeroFields: false }))}
-                          className="w-4 h-4 accent-violet-600 rounded"
+                          className="w-4 h-4 accent-amber-600 rounded"
                         />
                         <div className="text-xs">
                           <span className="font-bold text-slate-800 dark:text-slate-200 block">💳 PAN Card (Masked)</span>
@@ -3823,12 +3834,12 @@ export default function OwnerPortalPage() {
                         </div>
                       </label>
 
-                      <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1220] cursor-pointer hover:border-violet-500/50 transition">
+                      <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1220] cursor-pointer hover:border-amber-500/50 transition">
                         <input
                           type="checkbox"
                           checked={identityConfig.requireTargetExam}
                           onChange={e => setIdentityConfig(prev => ({ ...prev, requireTargetExam: e.target.checked, fastPathZeroFields: false }))}
-                          className="w-4 h-4 accent-violet-600 rounded"
+                          className="w-4 h-4 accent-amber-600 rounded"
                         />
                         <div className="text-xs">
                           <span className="font-bold text-slate-800 dark:text-slate-200 block">🎯 Target Competitive Exam</span>
@@ -3836,12 +3847,12 @@ export default function OwnerPortalPage() {
                         </div>
                       </label>
 
-                      <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1220] cursor-pointer hover:border-violet-500/50 transition">
+                      <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1220] cursor-pointer hover:border-amber-500/50 transition">
                         <input
                           type="checkbox"
                           checked={identityConfig.requireCollegeName}
                           onChange={e => setIdentityConfig(prev => ({ ...prev, requireCollegeName: e.target.checked, fastPathZeroFields: false }))}
-                          className="w-4 h-4 accent-violet-600 rounded"
+                          className="w-4 h-4 accent-amber-600 rounded"
                         />
                         <div className="text-xs">
                           <span className="font-bold text-slate-800 dark:text-slate-200 block">🏫 College / University Name</span>
@@ -3912,7 +3923,7 @@ export default function OwnerPortalPage() {
                             setNewCustomFieldLabel('');
                             setNewCustomFieldName('');
                           }}
-                          className="px-3 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow cursor-pointer"
+                          className="px-3 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow cursor-pointer"
                         >
                           + Add Field
                         </button>
@@ -3925,7 +3936,7 @@ export default function OwnerPortalPage() {
 
             <button
               type="submit"
-              className="w-full py-4 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-extrabold text-sm transition shadow-lg shadow-violet-500/25 flex items-center justify-center gap-2 cursor-pointer mt-6"
+              className="w-full py-4 rounded-2xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-sm transition shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2 cursor-pointer mt-6"
             >
               Submit Application for Super Admin Approval →
             </button>
@@ -3940,7 +3951,7 @@ export default function OwnerPortalPage() {
   // ═════════════════════════════════════════════════════════════════════════════
   if (library?.approvalStatus === 'PENDING_APPROVAL') {
     return (
-      <div className="min-h-screen bg-[#f8fafc] dark:bg-[#070b14] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-300">
+      <div className="min-h-screen bg-[#fcfaf7] dark:bg-[#070b14] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-300">
         <Navbar />
 
         <main className="flex-1 max-w-xl w-full mx-auto px-4 py-12 flex flex-col items-center justify-center text-center space-y-6">
@@ -3964,7 +3975,7 @@ export default function OwnerPortalPage() {
           <div className="w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1220] p-6 text-left space-y-3.5 text-xs shadow-sm">
             <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
               <span className="font-bold text-slate-400 uppercase text-[10px] tracking-wider">Application Dossier</span>
-              <span className="font-mono text-violet-500 font-bold">REQ-LIB-{library.id.slice(0, 8).toUpperCase()}</span>
+              <span className="font-mono text-amber-500 font-bold">REQ-LIB-{library.id.slice(0, 8).toUpperCase()}</span>
             </div>
 
             <div className="flex justify-between">
@@ -4010,7 +4021,7 @@ export default function OwnerPortalPage() {
             </div>
             <div className="flex justify-between">
               <span className="text-slate-400">Blueprint Archetype</span>
-              <span className="font-bold text-violet-600 dark:text-violet-400">
+              <span className="font-bold text-amber-600 dark:text-amber-400">
                 {(library.layoutType || formData.layoutOption).replace('GENERATED_', '')}
               </span>
             </div>
@@ -4032,7 +4043,7 @@ export default function OwnerPortalPage() {
           <div className="w-full space-y-3 pt-2">
             <button
               onClick={handleCheckApprovalStatus}
-              className="w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow-md shadow-violet-500/20 transition cursor-pointer flex items-center justify-center gap-2"
+              className="w-full py-3.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-md shadow-amber-500/20 transition cursor-pointer flex items-center justify-center gap-2"
             >
               🔄 Refresh & Check Approval Status
             </button>
@@ -4056,7 +4067,7 @@ export default function OwnerPortalPage() {
   if (library?.approvalStatus === 'CHANGES_REQUESTED' || library?.approvalStatus === 'REJECTED') {
     const isChangesReq = library.approvalStatus === 'CHANGES_REQUESTED';
     return (
-      <div className="min-h-screen bg-[#f8fafc] dark:bg-[#070b14] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-300">
+      <div className="min-h-screen bg-[#fcfaf7] dark:bg-[#070b14] text-slate-900 dark:text-slate-100 flex flex-col transition-colors duration-300">
         <Navbar />
 
         <main className="flex-1 max-w-xl w-full mx-auto px-4 py-12 flex flex-col items-center justify-center text-center space-y-6">
@@ -4099,7 +4110,7 @@ export default function OwnerPortalPage() {
           <div className="w-full space-y-3 pt-2">
             <button
               onClick={() => setIsEditingWizard(true)}
-              className="w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-extrabold text-xs shadow-lg shadow-violet-500/25 transition cursor-pointer flex items-center justify-center gap-2"
+              className="w-full py-3.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-lg shadow-amber-500/25 transition cursor-pointer flex items-center justify-center gap-2"
             >
               ✏️ Edit Onboarding Form & Re-submit →
             </button>
@@ -4120,7 +4131,7 @@ export default function OwnerPortalPage() {
   // PHASE 3: APPROVED OPERATIONAL PORTAL (SCREENSHOT 2 LAYOUT)
   // ═════════════════════════════════════════════════════════════════════════════
   return (
-    <div className="min-h-screen bg-[#f8fafc] dark:bg-[#070b14] text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row transition-colors duration-300">
+    <div className="min-h-screen bg-[#fcfaf7] dark:bg-[#0a0a0a] text-slate-900 dark:text-slate-100 flex flex-col lg:flex-row transition-colors duration-300">
       {/* Mobile Sidebar Overlay */}
       {isSidebarOpen && (
         <div 
@@ -4129,24 +4140,20 @@ export default function OwnerPortalPage() {
         />
       )}
 
-      {/* Responsive Sidebar */}
-      <aside className={`fixed inset-y-0 left-0 z-50 flex flex-col w-64 xl:w-72 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#0c1220] transform transition-transform duration-300 lg:relative lg:translate-x-0 h-screen lg:sticky lg:top-0 shadow-sm ${
+      {/* Responsive Sidebar (Student Black & Golden theme) */}
+      <aside className={`fixed inset-y-0 left-0 z-50 flex flex-col w-64 xl:w-72 border-r border-slate-200 dark:border-white/10 bg-white dark:bg-[#0e0f1a] transform transition-transform duration-300 lg:relative lg:translate-x-0 h-screen lg:sticky lg:top-0 shadow-sm ${
         isSidebarOpen ? 'translate-x-0' : '-translate-x-full'
       }`}>
-        <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex justify-between items-start">
+        <div className="p-6 border-b border-slate-200 dark:border-white/10 flex justify-between items-start">
           <div>
-            <Link to="/" className="flex items-center gap-2 mb-1" onClick={() => setIsSidebarOpen(false)}>
-              <img src="/eduglobin_logo.png" alt="EduGlobin" className="h-8 w-8 object-cover rounded-full" />
+            <Link to="/" className="flex items-center gap-2.5 mb-1.5" onClick={() => setIsSidebarOpen(false)}>
+              <img src="/eduglobin_logo.png" alt="EduGlobin" className="h-9 w-9 object-cover rounded-full border-2 border-[#ffdb4d] dark:bg-white p-0.5" />
               <span className="text-xl font-black tracking-tight font-headers">
-                <span className="text-[#032b85] dark:text-white">Edu</span>
-                <span className="text-[#0f62fe] dark:text-[#00b4ff]">Glob</span>
-                <span className="relative inline-block text-[#0f62fe] dark:text-[#00b4ff]">
-                  ı<span className="absolute -top-[2px] left-[2.5px] w-1.5 h-1.5 bg-[#ff9900] rounded-full"></span>
-                </span>
-                <span className="text-[#0f62fe] dark:text-[#00b4ff]">n</span>
+                <span className="text-slate-950 dark:text-white">Edu</span>
+                <span className="text-amber-600 dark:text-[#ffdb4d]">Globin</span>
               </span>
             </Link>
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-violet-600 dark:text-violet-400 block -mt-1">
+            <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-700 dark:text-[#ffdb4d] block">
               Owner Portal
             </span>
           </div>
@@ -4155,25 +4162,25 @@ export default function OwnerPortalPage() {
           </button>
         </div>
         
-        <div className="flex-1 overflow-y-auto p-4 space-y-1">
+        <div className="flex-1 overflow-y-auto p-4 space-y-1.5">
           {/* Sidebar Links */}
-          <button onClick={() => { setActiveTab('fees'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer ${activeTab === 'fees' ? 'bg-violet-600 text-white shadow-md' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'}`}>
+          <button onClick={() => { setActiveTab('fees'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'fees' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
             <span className="text-lg">💰</span>
             Student Fees &amp; Billing
           </button>
-          <button onClick={() => { setActiveTab('onboarding'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer ${activeTab === 'onboarding' ? 'bg-violet-600 text-white shadow-md' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'}`}>
+          <button onClick={() => { setActiveTab('onboarding'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'onboarding' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
             <span className="text-lg">🗺️</span>
             Seat Layout &amp; Blueprint
           </button>
-          <button onClick={() => { setActiveTab('scanner'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer ${activeTab === 'scanner' ? 'bg-violet-600 text-white shadow-md' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'}`}>
+          <button onClick={() => { setActiveTab('scanner'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'scanner' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
             <span className="text-lg">📲</span>
             Gate Scanner
           </button>
-          <button onClick={() => { setActiveTab('walkin'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer ${activeTab === 'walkin' ? 'bg-violet-600 text-white shadow-md' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'}`}>
+          <button onClick={() => { setActiveTab('walkin'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'walkin' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
             <span className="text-lg">🚪</span>
             Walk IN
           </button>
-          <button onClick={() => { setActiveTab('complaints'); setIsSidebarOpen(false); }} className={`w-full flex items-center justify-between px-3 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer ${activeTab === 'complaints' ? 'bg-violet-600 text-white shadow-md' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'}`}>
+          <button onClick={() => { setActiveTab('complaints'); setIsSidebarOpen(false); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'complaints' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
             <div className="flex items-center gap-3">
               <span className="text-lg">📢</span>
               Complaints Desk
@@ -4184,20 +4191,20 @@ export default function OwnerPortalPage() {
               </span>
             )}
           </button>
-          <button onClick={() => { setActiveTab('master-audit'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer ${activeTab === 'master-audit' ? 'bg-violet-600 text-white shadow-md' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'}`}>
+          <button onClick={() => { setActiveTab('master-audit'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'master-audit' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
             <span className="text-lg">📜</span>
             Master Audit Report
           </button>
           {library?.libraryCategory !== 'INSTITUTE' && (
-            <button onClick={() => { setActiveTab('circulation'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold transition-all cursor-pointer ${activeTab === 'circulation' ? 'bg-violet-600 text-white shadow-md' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'}`}>
+            <button onClick={() => { setActiveTab('circulation'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'circulation' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
               <span className="text-lg">📚</span>
               Book Catalog
             </button>
           )}
         </div>
         
-        <div className="p-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-           <button onClick={async () => { await supabase.auth.signOut(); navigate('/'); }} className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-bold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-all cursor-pointer">
+        <div className="p-4 border-t border-slate-200 dark:border-white/10 space-y-2">
+           <button onClick={async () => { await supabase.auth.signOut(); navigate('/'); }} className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-all cursor-pointer">
              <span className="text-lg">🚪</span> Sign Out
            </button>
         </div>
@@ -4205,33 +4212,33 @@ export default function OwnerPortalPage() {
 
       <main className="flex-1 max-w-[1500px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 lg:py-8 overflow-y-auto">
         {/* Top Header Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-6 mb-6 lg:mb-8">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-amber-500/20 dark:border-white/10 pb-6 mb-6 lg:mb-8">
           <div>
             <div className="flex items-start gap-3">
               <button 
                 onClick={() => setIsSidebarOpen(true)}
-                className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 mt-1"
+                className="lg:hidden p-2 -ml-2 rounded-lg text-slate-600 dark:text-slate-400 hover:bg-amber-50 dark:hover:bg-slate-800 mt-1"
               >
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 6h16M4 12h16M4 18h16"></path></svg>
               </button>
               <div>
                 {/* Mobile hero style header */}
-                <p className="text-[10px] font-extrabold tracking-[0.18em] uppercase text-violet-500 dark:text-violet-400 mb-1 lg:hidden">
+                <p className="text-[10px] font-extrabold tracking-[0.18em] uppercase text-amber-700 dark:text-[#ffdb4d] mb-1 lg:hidden">
                   Owner ERP Portal
                 </p>
                 <div className="flex items-center gap-2.5">
-                  <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white font-headers leading-tight">
+                  <h1 className="text-2xl font-extrabold text-slate-950 dark:text-white font-headers leading-tight">
                     <span className="lg:hidden">Manage Your<br />Study Space, Effortlessly</span>
                     <span className="hidden lg:inline">Owner ERP Portal</span>
                   </h1>
-                  <span className="hidden lg:inline px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                  <span className="hidden lg:inline px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
                     ✓ Approved &amp; Live
                   </span>
                 </div>
               </div>
             </div>
             {/* Mobile approved badge */}
-            <span className="lg:hidden inline-flex items-center gap-1.5 mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+            <span className="lg:hidden inline-flex items-center gap-1.5 mt-2 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
               <svg className="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd"/></svg>
               Approved &amp; Live
             </span>
@@ -4241,11 +4248,19 @@ export default function OwnerPortalPage() {
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="text-xs text-slate-400 hidden sm:inline">Portal Active</span>
+            <button
+              type="button"
+              onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+              className="p-2 rounded-xl border border-amber-500/30 bg-white dark:bg-[#111] hover:bg-amber-50 dark:hover:bg-[#1a1a1a] text-slate-700 dark:text-[#ffdb4d] transition cursor-pointer shadow-sm"
+              title="Toggle Light / Dark Theme"
+            >
+              {resolvedTheme === 'dark' ? '☀️' : '🌙'}
+            </button>
+            <span className="text-xs text-slate-500 dark:text-slate-400 hidden sm:inline font-semibold">Portal Active</span>
             <button
               type="button"
               onClick={() => setShowCsvUploadModal(true)}
-              className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-extrabold text-xs shadow-md shadow-violet-500/20 transition cursor-pointer flex items-center gap-2"
+              className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#ffdb4d] via-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 border border-amber-500/50 transition cursor-pointer flex items-center gap-2"
             >
               <span>📄 Manage Student CSV Roster</span>
             </button>
@@ -4260,8 +4275,8 @@ export default function OwnerPortalPage() {
               onClick={() => setActiveTab('fees')}
               className={`flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                 activeTab === 'fees'
-                  ? 'bg-violet-50 dark:bg-violet-950/40 border-violet-400/50 ring-2 ring-violet-400/30'
-                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-violet-300 dark:hover:border-violet-700'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400/50 ring-2 ring-amber-400/30'
+                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-700'
               }`}
             >
               <div className="shrink-0 w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-900/40 flex items-center justify-center">
@@ -4279,8 +4294,8 @@ export default function OwnerPortalPage() {
               onClick={() => setActiveTab('onboarding')}
               className={`flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                 activeTab === 'onboarding'
-                  ? 'bg-violet-50 dark:bg-violet-950/40 border-violet-400/50 ring-2 ring-violet-400/30'
-                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-violet-300 dark:hover:border-violet-700'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400/50 ring-2 ring-amber-400/30'
+                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-700'
               }`}
             >
               <div className="shrink-0 w-9 h-9 rounded-xl bg-teal-100 dark:bg-teal-900/40 flex items-center justify-center">
@@ -4298,8 +4313,8 @@ export default function OwnerPortalPage() {
               onClick={() => setActiveTab('scanner')}
               className={`flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                 activeTab === 'scanner'
-                  ? 'bg-violet-50 dark:bg-violet-950/40 border-violet-400/50 ring-2 ring-violet-400/30'
-                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-violet-300 dark:hover:border-violet-700'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400/50 ring-2 ring-amber-400/30'
+                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-700'
               }`}
             >
               <div className="shrink-0 w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
@@ -4317,8 +4332,8 @@ export default function OwnerPortalPage() {
               onClick={() => setActiveTab('walkin')}
               className={`flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                 activeTab === 'walkin'
-                  ? 'bg-violet-50 dark:bg-violet-950/40 border-violet-400/50 ring-2 ring-violet-400/30'
-                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-violet-300 dark:hover:border-violet-700'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400/50 ring-2 ring-amber-400/30'
+                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-700'
               }`}
             >
               <div className="shrink-0 w-9 h-9 rounded-xl bg-orange-100 dark:bg-orange-900/40 flex items-center justify-center">
@@ -4336,8 +4351,8 @@ export default function OwnerPortalPage() {
               onClick={() => setActiveTab('complaints')}
               className={`flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                 activeTab === 'complaints'
-                  ? 'bg-violet-50 dark:bg-violet-950/40 border-violet-400/50 ring-2 ring-violet-400/30'
-                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-violet-300 dark:hover:border-violet-700'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400/50 ring-2 ring-amber-400/30'
+                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-700'
               }`}
             >
               <div className="shrink-0 w-9 h-9 rounded-xl bg-rose-100 dark:bg-rose-900/40 flex items-center justify-center">
@@ -4362,8 +4377,8 @@ export default function OwnerPortalPage() {
               onClick={() => setActiveTab('master-audit')}
               className={`flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                 activeTab === 'master-audit'
-                  ? 'bg-violet-50 dark:bg-violet-950/40 border-violet-400/50 ring-2 ring-violet-400/30'
-                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-violet-300 dark:hover:border-violet-700'
+                  ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400/50 ring-2 ring-amber-400/30'
+                  : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-700'
               }`}
             >
               <div className="shrink-0 w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/40 flex items-center justify-center">
@@ -4382,8 +4397,8 @@ export default function OwnerPortalPage() {
                 onClick={() => setActiveTab('circulation')}
                 className={`flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
                   activeTab === 'circulation'
-                    ? 'bg-violet-50 dark:bg-violet-950/40 border-violet-400/50 ring-2 ring-violet-400/30'
-                    : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-violet-300 dark:hover:border-violet-700'
+                    ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-400/50 ring-2 ring-amber-400/30'
+                    : 'bg-white dark:bg-[#0f1623] border-slate-200 dark:border-slate-800 hover:border-amber-300 dark:hover:border-amber-700'
                 }`}
               >
                 <div className="shrink-0 w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 flex items-center justify-center">
@@ -4447,7 +4462,7 @@ export default function OwnerPortalPage() {
                     <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 block">
                       ACTIVE BOOKINGS
                     </span>
-                    <p className="text-xl sm:text-2xl font-extrabold text-violet-500 my-0.5">
+                    <p className="text-xl sm:text-2xl font-extrabold text-amber-500 my-0.5">
                       {liveSeats.filter((s: any) => s.status === 'WAITING').length}
                     </p>
                     <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
@@ -4530,7 +4545,7 @@ export default function OwnerPortalPage() {
                       </span>
                     )}
                     {Object.entries(customMap).map(([name, item]) => (
-                      <span key={name} className="px-2.5 py-1 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-300 dark:border-violet-800 font-bold text-violet-600 dark:text-violet-300">
+                      <span key={name} className="px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 font-bold text-amber-600 dark:text-amber-300">
                         {item.icon} {name}: {item.count}
                       </span>
                     ))}
@@ -4560,6 +4575,38 @@ export default function OwnerPortalPage() {
                   const isEmergencySeat = idx < emergencyCount || seat.isEmergency;
                   const isEmergencyUnlocked = unlockedEmergencySeats[code] || false;
                   const isEmergencyLocked = isEmergencySeat && !isEmergencyUnlocked;
+
+                  if (status === 'TEMPORARY_OUT' || seat.isTemporarilyOut) {
+                    return (
+                      <button
+                        key={code}
+                        onClick={() => setSelectedSeatInfo({
+                          code,
+                          status: 'TEMPORARY_OUT',
+                          name: seat.studentData?.name || 'Student (Away)',
+                          phone: seat.studentData?.phone || '9999999999',
+                          aadhaar: seat.studentData?.aadhaar || 'Not Provided',
+                          bookingId: seat.studentData?.bookingId,
+                          bookingRef: seat.studentData?.bookingRef,
+                          collegeId: seat.studentData?.collegeId || seat.studentData?.id_number,
+                          collegeEmail: seat.studentData?.collegeEmail || seat.studentData?.email,
+                          branch: seat.studentData?.branch,
+                          gender: seat.studentData?.gender || 'Not Specified',
+                          degree: seat.studentData?.degree,
+                          city: seat.studentData?.city,
+                          shift: 'Temporarily Stepped Out',
+                          feePaid: seat.studentData?.feePaid || 0,
+                          feeDue: seat.studentData?.feeDue || 0,
+                          isTemporarilyOut: true,
+                          steppedOutReason: seat.studentData?.steppedOutReason || seat.steppedOutReason || 'Break',
+                        })}
+                        className="aspect-square w-12 sm:w-14 rounded-2xl bg-amber-500/15 border-2 border-amber-500 text-amber-600 dark:text-amber-400 font-extrabold text-xs flex flex-col items-center justify-center hover:scale-105 transition shadow-sm animate-pulse"
+                      >
+                        <span>{code}</span>
+                        <span className="text-[8px] mt-0.5 font-bold">🚶 AWAY</span>
+                      </button>
+                    );
+                  }
 
                   if (status === 'IN_USE') {
                     return (
@@ -4613,11 +4660,11 @@ export default function OwnerPortalPage() {
                           feePaid: seat.studentData?.feePaid,
                           feeDue: seat.studentData?.feeDue,
                         })}
-                        className="relative aspect-square w-12 sm:w-14 rounded-2xl bg-violet-700/80 border-2 border-violet-500 text-white font-extrabold text-xs flex flex-col items-center justify-center hover:scale-105 transition shadow-sm"
+                        className="relative aspect-square w-12 sm:w-14 rounded-2xl bg-[#ffdb4d]/25 border-2 border-[#ffdb4d] text-amber-900 dark:text-[#ffdb4d] font-extrabold text-xs flex flex-col items-center justify-center hover:scale-105 transition shadow-sm"
                       >
                         <span>{code}</span>
-                        <span className="text-[8px] mt-0.5 text-violet-200">WAITING</span>
-                        <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-violet-300 animate-pulse"></span>
+                        <span className="text-[8px] mt-0.5 text-amber-700 dark:text-amber-300">WAITING</span>
+                        <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-[#ffdb4d] animate-pulse"></span>
                       </button>
                     );
                   }
@@ -4644,9 +4691,9 @@ export default function OwnerPortalPage() {
                     seatText = 'text-pink-700 dark:text-pink-300';
                     seatBadgeIcon = '🩷';
                   } else if (customName && customName !== 'Standard') {
-                    seatBorder = 'border-violet-400 dark:border-violet-500 ring-1 ring-violet-400/30';
-                    seatBg = 'bg-violet-50 dark:bg-violet-950/30';
-                    seatText = 'text-violet-700 dark:text-violet-300';
+                    seatBorder = 'border-amber-400 dark:border-amber-500 ring-1 ring-amber-400/30';
+                    seatBg = 'bg-amber-50 dark:bg-amber-950/30';
+                    seatText = 'text-amber-700 dark:text-amber-300';
                     seatBadgeIcon = customIcon || '🖥️';
                   } else if (isSofa) {
                     seatBorder = 'border-amber-400 dark:border-amber-500 ring-1 ring-amber-400/30';
@@ -4696,7 +4743,7 @@ export default function OwnerPortalPage() {
                   <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span> In Use
                 </span>
                 <span className="flex items-center gap-1.5 font-semibold">
-                  <span className="w-2.5 h-2.5 rounded-full bg-violet-500 animate-pulse"></span> Waiting (Booked)
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-pulse"></span> Waiting (Booked)
                 </span>
               </div>
             </div>
@@ -4773,11 +4820,12 @@ export default function OwnerPortalPage() {
                         Seat {selectedSeatInfo.code} Record
                       </h4>
                       <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
-                        selectedSeatInfo.status === 'WAITING' ? 'bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-400' :
+                        selectedSeatInfo.status === 'TEMPORARY_OUT' ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400 border border-amber-300 animate-pulse' :
+                        selectedSeatInfo.status === 'WAITING' ? 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400' :
                         selectedSeatInfo.status === 'IN_USE' ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-400' :
                         'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400'
                       }`}>
-                        {selectedSeatInfo.status === 'WAITING' ? 'Waiting (Booked)' : selectedSeatInfo.status === 'IN_USE' ? 'Currently In Use' : 'Vacant & Available'}
+                        {selectedSeatInfo.status === 'TEMPORARY_OUT' ? '🚶 Stepped Out (Away)' : selectedSeatInfo.status === 'WAITING' ? 'Waiting (Booked)' : selectedSeatInfo.status === 'IN_USE' ? 'Currently In Use' : 'Vacant & Available'}
                       </span>
                     </div>
                     <button
@@ -4807,7 +4855,7 @@ export default function OwnerPortalPage() {
                             <>
                               <div className="flex justify-between">
                                 <span className="text-slate-500 font-medium">Institute Roll / ID</span>
-                                <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">{(selectedSeatInfo as any).collegeId || (selectedSeatInfo as any).id_number || 'N/A'}</span>
+                                <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{(selectedSeatInfo as any).collegeId || (selectedSeatInfo as any).id_number || 'N/A'}</span>
                               </div>
                               <div className="flex justify-between">
                                 <span className="text-slate-500 font-medium">Institute Email</span>
@@ -4860,13 +4908,13 @@ export default function OwnerPortalPage() {
                                   setCheckingInSeat(true);
                                   setCheckInCodeInput('');
                                 }}
-                                className="w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-extrabold text-xs shadow-md shadow-violet-500/20 transition flex items-center justify-center gap-2 cursor-pointer"
+                                className="w-full py-3 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-md shadow-amber-500/20 transition flex items-center justify-center gap-2 cursor-pointer"
                               >
                                 ⚡ Check-In Student / Fill Seat (Mark In Use)
                               </button>
                             ) : (
-                              <div className="p-3.5 bg-violet-50 dark:bg-violet-950/40 rounded-2xl border border-violet-200 dark:border-violet-800 space-y-2.5">
-                                <label className="block text-[11px] font-bold text-violet-800 dark:text-violet-300">
+                              <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 rounded-2xl border border-amber-200 dark:border-amber-800 space-y-2.5">
+                                <label className="block text-[11px] font-bold text-amber-800 dark:text-amber-300">
                                   🔑 Enter Student's Unique Check-In Passcode:
                                 </label>
                                 <input
@@ -4875,7 +4923,7 @@ export default function OwnerPortalPage() {
                                   value={checkInCodeInput}
                                   onChange={e => setCheckInCodeInput(e.target.value.toUpperCase())}
                                   placeholder="e.g. EDU-BOOK-8A3F12"
-                                  className="w-full p-2.5 text-center font-mono font-bold tracking-widest text-sm rounded-xl border border-violet-300 dark:border-violet-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white uppercase focus:ring-2 focus:ring-violet-500 focus:outline-none"
+                                  className="w-full p-2.5 text-center font-mono font-bold tracking-widest text-sm rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white uppercase focus:ring-2 focus:ring-amber-500 focus:outline-none"
                                 />
                                 <div className="flex gap-2">
                                   <button
@@ -4904,7 +4952,7 @@ export default function OwnerPortalPage() {
                                         alert(err?.response?.data?.message || 'Check-in failed. Please verify passcode.');
                                       }
                                     }}
-                                    className="flex-1 py-2 bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs rounded-xl shadow-sm cursor-pointer"
+                                    className="flex-1 py-2 bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs rounded-xl shadow-sm cursor-pointer"
                                   >
                                     ✓ Verify & Check In
                                   </button>
@@ -4960,7 +5008,44 @@ export default function OwnerPortalPage() {
                           </div>
                         )}
 
-                        {selectedSeatInfo.status === 'IN_USE' && !vacatingSeat && (
+                        {(selectedSeatInfo.status === 'TEMPORARY_OUT' || (selectedSeatInfo as any).isTemporarilyOut) && (
+                          <div className="p-3.5 bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 rounded-2xl space-y-2.5">
+                            <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-bold text-xs">
+                              <span>⚠️ Student Stepped Out Temporarily</span>
+                            </div>
+                            <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                              Reason: <strong className="text-amber-900 dark:text-amber-200">{(selectedSeatInfo as any).steppedOutReason || 'Break / Outside'}</strong>
+                            </p>
+                            <p className="text-[10px] text-slate-500">
+                              30-min warning triggered automatically. System auto-vacates at 45m. As Admin/Owner, you can release the seat now if student is overdue.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const bId = (selectedSeatInfo as any).bookingId;
+                                if (!bId) {
+                                  alert('No active booking ID found for this seat.');
+                                  return;
+                                }
+                                if (confirm(`Remove ${selectedSeatInfo.name || 'this student'} from Seat ${selectedSeatInfo.code} due to excessive absence? This releases the seat immediately.`)) {
+                                  try {
+                                    await api.post(`/api/v1/bookings/${bId}/admin/force-release-away`);
+                                    alert(`✅ Seat ${selectedSeatInfo.code} released successfully! Student removed due to excessive absence.`);
+                                    setSelectedSeatInfo(null);
+                                    if (library?.id) fetchLiveSeats(library.id);
+                                  } catch (err: any) {
+                                    alert(err?.response?.data?.message || 'Failed to force release seat.');
+                                  }
+                                }
+                              }}
+                              className="w-full py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-extrabold text-xs transition cursor-pointer shadow flex items-center justify-center gap-1"
+                            >
+                              🚨 Force Release Seat (Excessive Absence)
+                            </button>
+                          </div>
+                        )}
+
+                        {(selectedSeatInfo.status === 'IN_USE' || selectedSeatInfo.status === 'TEMPORARY_OUT') && !vacatingSeat && (
                           <div className="space-y-2 pt-1 border-t border-slate-100 dark:border-slate-800">
                             <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
                               ⏳ Extend Active Seat Session:
@@ -4971,7 +5056,7 @@ export default function OwnerPortalPage() {
                                 onClick={() => {
                                   alert(`⏳ Session extended by +1 Hour for Seat ${selectedSeatInfo.code}!`);
                                 }}
-                                className="flex-1 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-extrabold text-xs transition cursor-pointer shadow"
+                                className="flex-1 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs transition cursor-pointer shadow"
                               >
                                 ⏳ +1 Hour
                               </button>
@@ -4980,7 +5065,7 @@ export default function OwnerPortalPage() {
                                 onClick={() => {
                                   alert(`⏳ Session extended by +2 Hours for Seat ${selectedSeatInfo.code}!`);
                                 }}
-                                className="flex-1 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-extrabold text-xs transition cursor-pointer shadow"
+                                className="flex-1 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs transition cursor-pointer shadow"
                               >
                                 ⏳ +2 Hours
                               </button>
@@ -5110,7 +5195,7 @@ export default function OwnerPortalPage() {
                           setActiveTab('crm');
                           setSelectedSeatInfo(null);
                         }}
-                        className="px-4 py-2 bg-violet-600 text-white text-xs font-bold rounded-xl"
+                        className="px-4 py-2 bg-[#ffdb4d] text-slate-950 text-xs font-extrabold rounded-xl"
                       >
                         Assign Walk-In Student in CRM →
                       </button>
@@ -5123,7 +5208,7 @@ export default function OwnerPortalPage() {
             <div className="rounded-3xl border border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0c1220] p-6 shadow-sm space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-xl">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center text-xl">
                     🪪
                   </div>
                   <div>
@@ -5155,7 +5240,7 @@ export default function OwnerPortalPage() {
                       setIsSavingIdentityConfig(false);
                     }
                   }}
-                  className="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-extrabold text-xs shadow-md shadow-violet-500/20 transition cursor-pointer flex items-center justify-center gap-2 self-start sm:self-auto shrink-0"
+                  className="px-5 py-2.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-md shadow-amber-500/20 transition cursor-pointer flex items-center justify-center gap-2 self-start sm:self-auto shrink-0"
                 >
                   {isSavingIdentityConfig ? 'Saving...' : '💾 Save Identity Policy'}
                 </button>
@@ -5208,12 +5293,12 @@ export default function OwnerPortalPage() {
               {!identityConfig.fastPathZeroFields && (
                 <div className="space-y-4 pt-1">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-violet-500/50 transition">
+                    <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-amber-500/50 transition">
                       <input
                         type="checkbox"
                         checked={identityConfig.requireAadhaarLast4}
                         onChange={e => setIdentityConfig(prev => ({ ...prev, requireAadhaarLast4: e.target.checked, fastPathZeroFields: false }))}
-                        className="w-4 h-4 accent-violet-600 rounded"
+                        className="w-4 h-4 accent-amber-600 rounded"
                       />
                       <div className="text-xs">
                         <span className="font-bold text-slate-800 dark:text-slate-200 block">🪪 Aadhaar Last 4 Digits</span>
@@ -5221,12 +5306,12 @@ export default function OwnerPortalPage() {
                       </div>
                     </label>
 
-                    <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-violet-500/50 transition">
+                    <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-amber-500/50 transition">
                       <input
                         type="checkbox"
                         checked={identityConfig.requirePanMasked}
                         onChange={e => setIdentityConfig(prev => ({ ...prev, requirePanMasked: e.target.checked, fastPathZeroFields: false }))}
-                        className="w-4 h-4 accent-violet-600 rounded"
+                        className="w-4 h-4 accent-amber-600 rounded"
                       />
                       <div className="text-xs">
                         <span className="font-bold text-slate-800 dark:text-slate-200 block">💳 PAN Card (Masked)</span>
@@ -5234,12 +5319,12 @@ export default function OwnerPortalPage() {
                       </div>
                     </label>
 
-                    <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-violet-500/50 transition">
+                    <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-amber-500/50 transition">
                       <input
                         type="checkbox"
                         checked={identityConfig.requireTargetExam}
                         onChange={e => setIdentityConfig(prev => ({ ...prev, requireTargetExam: e.target.checked, fastPathZeroFields: false }))}
-                        className="w-4 h-4 accent-violet-600 rounded"
+                        className="w-4 h-4 accent-amber-600 rounded"
                       />
                       <div className="text-xs">
                         <span className="font-bold text-slate-800 dark:text-slate-200 block">🎯 Target Competitive Exam</span>
@@ -5247,12 +5332,12 @@ export default function OwnerPortalPage() {
                       </div>
                     </label>
 
-                    <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-violet-500/50 transition">
+                    <label className="flex items-center gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#12192c] cursor-pointer hover:border-amber-500/50 transition">
                       <input
                         type="checkbox"
                         checked={identityConfig.requireCollegeName}
                         onChange={e => setIdentityConfig(prev => ({ ...prev, requireCollegeName: e.target.checked, fastPathZeroFields: false }))}
-                        className="w-4 h-4 accent-violet-600 rounded"
+                        className="w-4 h-4 accent-amber-600 rounded"
                       />
                       <div className="text-xs">
                         <span className="font-bold text-slate-800 dark:text-slate-200 block">🏫 College / University Name</span>
@@ -5323,7 +5408,7 @@ export default function OwnerPortalPage() {
                           setNewCustomFieldLabel('');
                           setNewCustomFieldName('');
                         }}
-                        className="px-4 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow cursor-pointer"
+                        className="px-4 py-2.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow cursor-pointer"
                       >
                         + Add Field
                       </button>
@@ -5339,9 +5424,9 @@ export default function OwnerPortalPage() {
         {(activeTab === 'desk' || (activeTab === 'walkin' && walkInSubTab === 'VISITORS')) && (
           <div className="space-y-8">
             {/* VISITOR PASS POLICY CONTROL BANNER */}
-            <div className="p-4 rounded-2xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm">
+            <div className="p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-violet-600/10 dark:bg-violet-500/20 text-violet-600 dark:text-violet-400 flex items-center justify-center text-xl shrink-0">
+                <div className="w-10 h-10 rounded-xl bg-amber-600/10 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center text-xl shrink-0">
                   🎫
                 </div>
                 <div>
@@ -5400,12 +5485,12 @@ export default function OwnerPortalPage() {
                   value={deskQuery}
                   onChange={(e) => setDeskQuery(e.target.value)}
                   placeholder="Enter Institute Student ID (e.g. 2024CS1049), Phone, or Email..."
-                  className="flex-1 p-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-mono text-sm uppercase focus:ring-2 focus:ring-violet-500 focus:outline-none"
+                  className="flex-1 p-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white font-mono text-sm uppercase focus:ring-2 focus:ring-amber-500 focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={deskLoading || !deskQuery.trim()}
-                  className="px-6 py-3 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow-md shadow-violet-500/20 transition disabled:opacity-50 cursor-pointer shrink-0 flex items-center justify-center gap-2"
+                  className="px-6 py-3 rounded-2xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-md shadow-amber-500/20 transition disabled:opacity-50 cursor-pointer shrink-0 flex items-center justify-center gap-2"
                 >
                   {deskLoading ? 'Searching…' : '🔍 Search Student'}
                 </button>
@@ -5620,7 +5705,7 @@ export default function OwnerPortalPage() {
                       >
                         <div className="space-y-1 flex-1 min-w-0">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400">
                               {v.id}
                             </span>
                             <h4 className="font-extrabold text-base text-slate-900 dark:text-white truncate">
@@ -5645,7 +5730,7 @@ export default function OwnerPortalPage() {
                           <div className="flex flex-wrap items-center gap-x-4 text-xs text-slate-500 dark:text-slate-400">
                             <span>📞 +91 {v.phone}</span>
                             <span>Student ID: {v.studentId || 'N/A'}</span>
-                            <span className="font-bold text-violet-600 dark:text-violet-400">Reason: {v.reason || 'Book Access'}</span>
+                            <span className="font-bold text-amber-600 dark:text-amber-400">Reason: {v.reason || 'Book Access'}</span>
                             <span>Check-In: {v.checkInTime}</span>
                             <span>Max Duration: 40 Mins</span>
                           </div>
@@ -5831,7 +5916,7 @@ export default function OwnerPortalPage() {
                 <div className="md:col-span-3 pt-2">
                   <button
                     type="submit"
-                    className="w-full py-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition shadow-md shadow-violet-500/20"
+                    className="w-full py-3 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-md shadow-amber-500/20"
                   >
                     + Register Student & Lock Desk
                   </button>
@@ -5866,7 +5951,7 @@ export default function OwnerPortalPage() {
                         <td className="py-3 px-4 font-bold text-slate-900 dark:text-white">{s.name}</td>
                         <td className="py-3 px-4 font-mono">{s.phone}</td>
                         <td className="py-3 px-4 font-mono text-slate-400">{s.email || s.aadhaarMasked}</td>
-                        <td className="py-3 px-4 font-mono font-bold text-violet-500">{s.seatCode}</td>
+                        <td className="py-3 px-4 font-mono font-bold text-amber-500">{s.seatCode}</td>
                         <td className="py-3 px-4">{s.shiftName}</td>
                         <td className="py-3 px-4">
                           {library?.libraryCategory === 'INSTITUTE' ? (
@@ -5882,7 +5967,7 @@ export default function OwnerPortalPage() {
                             <button
                               type="button"
                               onClick={() => handleDownloadStudentReport(s.id, s.name)}
-                              className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-violet-50 hover:bg-violet-100 text-violet-700 dark:bg-violet-950/60 dark:hover:bg-violet-900/60 dark:text-violet-300 border border-violet-200 dark:border-violet-800 transition cursor-pointer"
+                              className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800 transition cursor-pointer"
                               title="Download PDF Audit Report"
                             >
                               📄 PDF
@@ -5922,7 +6007,7 @@ export default function OwnerPortalPage() {
             {library?.libraryCategory !== 'INSTITUTE' && (
               <div className="bg-[#0b101d] border border-slate-800 rounded-3xl p-5 shadow-lg space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-violet-400">
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-400">
                     Custom Message Template
                   </span>
                   <span className="text-xxs text-slate-400">
@@ -5934,7 +6019,7 @@ export default function OwnerPortalPage() {
                   rows={2}
                   value={customMsgTemplate}
                   onChange={e => setCustomMsgTemplate(e.target.value)}
-                  className="w-full bg-[#12192e] border border-slate-700/80 rounded-2xl p-3 text-xs text-slate-200 font-mono focus:outline-none focus:border-violet-500"
+                  className="w-full bg-[#12192e] border border-slate-700/80 rounded-2xl p-3 text-xs text-slate-200 font-mono focus:outline-none focus:border-amber-500"
                 />
 
                 <div className="flex flex-wrap items-center gap-2 text-[11px]">
@@ -5944,7 +6029,7 @@ export default function OwnerPortalPage() {
                       key={ph}
                       type="button"
                       onClick={() => setCustomMsgTemplate(prev => prev + ' ' + ph)}
-                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-violet-300 font-mono text-xxs font-bold transition cursor-pointer border border-slate-700/60"
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 font-mono text-xxs font-bold transition cursor-pointer border border-slate-700/60"
                     >
                       {ph}
                     </button>
@@ -5967,7 +6052,7 @@ export default function OwnerPortalPage() {
                 <button
                   type="button"
                   onClick={() => setActiveTab('master-audit')}
-                  className="text-xs font-bold text-violet-600 dark:text-violet-400 hover:underline flex items-center gap-1 cursor-pointer"
+                  className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <span>📜 View Master Audit Report →</span>
                 </button>
@@ -6012,11 +6097,11 @@ export default function OwnerPortalPage() {
                       return (
                         <div
                           key={s.id}
-                          className="p-4 rounded-3xl border border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0b101e] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 transition hover:border-violet-500/40"
+                          className="p-4 rounded-3xl border border-slate-200 dark:border-slate-800/90 bg-white dark:bg-[#0b101e] shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4 transition hover:border-amber-500/40"
                         >
                           <div className="space-y-1.5 flex-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="px-3 py-1 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 font-mono font-bold text-xs border border-violet-500/20">
+                              <span className="px-3 py-1 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 font-mono font-bold text-xs border border-amber-500/20">
                                 Desk {s.seatCode}
                               </span>
                               <h4 className="font-extrabold text-base text-slate-900 dark:text-white truncate">
@@ -6041,7 +6126,7 @@ export default function OwnerPortalPage() {
                                     ? 'bg-emerald-500 text-white'
                                     : planBadge === 'UNPAID'
                                     ? 'bg-amber-500 text-slate-950'
-                                    : 'bg-indigo-600 text-white'
+                                    : 'bg-[#ffdb4d] text-slate-950'
                                 }`}>
                                   {planBadge}
                                 </span>
@@ -6109,7 +6194,7 @@ export default function OwnerPortalPage() {
                                 setSelectedProfileStudent(s);
                                 setShowFullProfileModal(true);
                               }}
-                              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition shadow-md shadow-indigo-600/20 cursor-pointer flex items-center gap-1"
+                              className="px-3.5 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs transition shadow-md shadow-amber-600/20 cursor-pointer flex items-center gap-1"
                             >
                               👤 Full Profile
                             </button>
@@ -6142,30 +6227,87 @@ export default function OwnerPortalPage() {
                     <span>⏳ Waiting Seats &amp; Queue Students</span>
                   </h3>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                    {students.filter((s: any) => s.status === 'WAITING').length} Waiting
+                    {queueEntries.length + students.filter((s: any) => s.status === 'WAITING').length} Waiting
                   </span>
                 </div>
+                {library?.id && (
+                  <button
+                    type="button"
+                    onClick={() => fetchLiveSeats(library.id)}
+                    className="text-xs font-bold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                  >
+                    🔄 Refresh Queue
+                  </button>
+                )}
               </div>
 
               {(() => {
                 const waitingList = students.filter((s: any) => s.status === 'WAITING');
+                const combinedCount = queueEntries.length + waitingList.length;
 
-                if (waitingList.length === 0) {
+                if (combinedCount === 0) {
                   return (
                     <div className="p-6 text-center bg-white dark:bg-[#0b101e] border border-slate-200 dark:border-slate-800/90 rounded-3xl space-y-1.5">
                       <div className="text-2xl">⏳</div>
                       <h4 className="font-extrabold text-xs text-slate-900 dark:text-white">No Students Currently In Waiting Queue</h4>
                       <p className="text-xxs text-slate-500 dark:text-slate-400">
-                        When all seats are filled, new student access requests will appear in this waiting queue.
+                        Students who join the FIFO seat queue will appear here in real time.
                       </p>
                     </div>
                   );
                 }
 
-                const visibleWaiting = waitingList.slice(0, waitingSeatsLimit);
+                const visibleQueue = queueEntries.slice(0, waitingSeatsLimit);
+                const remainingFromLimit = Math.max(0, waitingSeatsLimit - visibleQueue.length);
+                const visibleWaiting = waitingList.slice(0, remainingFromLimit);
 
                 return (
                   <div className="space-y-3">
+                    {visibleQueue.map((q: any, idx: number) => (
+                      <div
+                        key={q.id}
+                        className="p-4 rounded-3xl border border-amber-500/30 bg-amber-500/5 dark:bg-amber-950/15 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      >
+                        <div className="space-y-1 flex-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-[#ffdb4d] text-slate-950 uppercase">
+                              Queue #{idx + 1}
+                            </span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                              q.status === 'OFFERED'
+                                ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                                : 'bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30'
+                            }`}>
+                              {q.status === 'OFFERED' ? `OFFERED SEAT ${q.offered_seat_code || ''}` : 'WAITING'}
+                            </span>
+                            <h4 className="font-extrabold text-base text-slate-900 dark:text-white truncate">
+                              {q.student_name || 'Student'}
+                            </h4>
+                            {q.college_id_number && (
+                              <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300">
+                                ID: {q.college_id_number}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                            <span>📞 {q.phone && q.phone !== '-' ? q.phone : 'No phone'}</span>
+                            {q.college_email && <span>✉️ {q.college_email}</span>}
+                            <span>🪑 Preference: {q.seat_preference || 'ANY'}</span>
+                            <span>⏱️ Duration: {q.requested_duration_minutes || 60} min</span>
+                            <span>🕒 Joined: {q.created_at ? new Date(q.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Just now'}</span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setActiveTab('walkin')}
+                          className="px-4 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-sm cursor-pointer shrink-0"
+                        >
+                          🪑 Assign Walk-In / Desk →
+                        </button>
+                      </div>
+                    ))}
+
                     {visibleWaiting.map((s: any) => (
                       <div
                         key={s.id}
@@ -6193,21 +6335,21 @@ export default function OwnerPortalPage() {
                             setSelectedProfileStudent(s);
                             setShowFullProfileModal(true);
                           }}
-                          className="px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold text-xs shadow-sm cursor-pointer"
+                          className="px-4 py-2 rounded-xl bg-[#ffdb4d] text-slate-950 font-extrabold text-xs shadow-sm cursor-pointer"
                         >
                           👤 Review &amp; Assign Seat
                         </button>
                       </div>
                     ))}
 
-                    {waitingList.length > waitingSeatsLimit && (
+                    {combinedCount > waitingSeatsLimit && (
                       <div className="pt-2 text-center">
                         <button
                           type="button"
                           onClick={() => setWaitingSeatsLimit(prev => prev + 5)}
                           className="px-6 py-2 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-extrabold border border-slate-200 dark:border-slate-700 cursor-pointer"
                         >
-                          ➕ Load More Waiting Students ({waitingList.length - waitingSeatsLimit} remaining)
+                          ➕ Load More Waiting Students ({combinedCount - waitingSeatsLimit} remaining)
                         </button>
                       </div>
                     )}
@@ -6264,7 +6406,7 @@ export default function OwnerPortalPage() {
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
                           {visibleBookings.map((b: any) => (
                             <tr key={b.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                              <td className="p-3 font-mono font-bold text-indigo-600 dark:text-indigo-400">{b.id}</td>
+                              <td className="p-3 font-mono font-bold text-amber-600 dark:text-amber-400">{b.id}</td>
                               <td className="p-3 font-bold text-slate-900 dark:text-white">{b.studentName}</td>
                               <td className="p-3 font-mono font-bold">Desk {b.seatCode}</td>
                               <td className="p-3">{b.shiftName}<br /><span className="text-[10px] text-slate-400">{b.time}</span></td>
@@ -6359,12 +6501,12 @@ export default function OwnerPortalPage() {
                         <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
                           {visibleVisits.map((v: any) => (
                             <tr key={v.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                              <td className="p-3 font-mono font-bold text-violet-600 dark:text-violet-400">{v.id}</td>
+                              <td className="p-3 font-mono font-bold text-amber-600 dark:text-amber-400">{v.id}</td>
                               <td className="p-3 font-bold text-slate-900 dark:text-white">
                                 {v.name}<br /><span className="text-[10px] text-slate-400 font-mono">+91 {v.phone}</span>
                               </td>
                               <td className="p-3">
-                                <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                                <span className="px-2 py-0.5 rounded font-bold text-[10px] bg-amber-500/10 text-amber-600 dark:text-amber-400">
                                   {v.reason}
                                 </span>
                               </td>
@@ -6411,7 +6553,7 @@ export default function OwnerPortalPage() {
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                 <div>
-                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-violet-500/15 text-violet-600 dark:text-violet-400">
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-amber-500/15 text-amber-600 dark:text-amber-400">
                     Institutional Roster Intake
                   </span>
                   <h2 className="text-xl font-extrabold text-slate-900 dark:text-white font-headers mt-1">
@@ -6425,7 +6567,7 @@ export default function OwnerPortalPage() {
                 <button
                   type="button"
                   onClick={() => setShowCsvUploadModal(true)}
-                  className="px-5 py-3 rounded-2xl bg-violet-600 hover:bg-violet-500 text-white font-extrabold text-xs shadow-lg shadow-violet-500/25 transition cursor-pointer flex items-center gap-2 shrink-0"
+                  className="px-5 py-3 rounded-2xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-lg shadow-amber-500/25 transition cursor-pointer flex items-center gap-2 shrink-0"
                 >
                   <span>📄 Upload / Paste Student CSV Roster</span>
                 </button>
@@ -6503,7 +6645,7 @@ export default function OwnerPortalPage() {
 
                         return (
                           <tr key={s.id || idx} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                            <td className="p-3 font-mono font-bold text-violet-600 dark:text-violet-400">
+                            <td className="p-3 font-mono font-bold text-amber-600 dark:text-amber-400">
                               {studentId}
                             </td>
                             <td className="p-3 font-mono text-slate-700 dark:text-slate-300">
@@ -6538,7 +6680,7 @@ export default function OwnerPortalPage() {
                                   }));
                                   alert(`✓ Student ${s.name} (${studentId}) verified and mapped to library roster permanently!`);
                                 }}
-                                className="px-3 py-1.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-extrabold text-xs shadow transition cursor-pointer"
+                                className="px-3 py-1.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow transition cursor-pointer"
                               >
                                 {isVerified ? '✓ Verified' : '⚡ Verify Student'}
                               </button>
@@ -6593,7 +6735,7 @@ export default function OwnerPortalPage() {
                           reader.readAsText(file);
                         }
                       }}
-                      className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-violet-600 file:text-white hover:file:bg-violet-500 cursor-pointer"
+                      className="text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-extrabold file:bg-[#ffdb4d] file:text-slate-950 hover:file:bg-amber-500 cursor-pointer"
                     />
                     {csvFileName && (
                       <p className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
@@ -6699,7 +6841,7 @@ export default function OwnerPortalPage() {
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 rounded-3xl shadow-sm space-y-4">
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
                 <div>
-                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-violet-600 dark:text-violet-400">
+                  <span className="text-[10px] font-extrabold uppercase tracking-widest text-amber-600 dark:text-amber-400">
                     Official Audit Log
                   </span>
                   <h2 className="text-xl font-extrabold text-slate-900 dark:text-white font-headers">
@@ -6838,7 +6980,7 @@ export default function OwnerPortalPage() {
                     printWindow.document.write(htmlContent);
                     printWindow.document.close();
                   }}
-                  className="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs shadow-lg shadow-indigo-600/25 transition cursor-pointer flex items-center gap-2"
+                  className="px-5 py-2.5 rounded-2xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-lg shadow-amber-600/25 transition cursor-pointer flex items-center gap-2"
                 >
                   Export / Print Master Audit Report
                 </button>
@@ -6864,8 +7006,8 @@ export default function OwnerPortalPage() {
                         onClick={() => setAuditFilterType(f.id as any)}
                         className={`px-3 py-1.5 rounded-xl font-bold transition cursor-pointer border ${
                           auditFilterType === f.id
-                            ? 'bg-indigo-600 text-white border-indigo-600'
-                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-indigo-500'
+                            ? 'bg-[#ffdb4d] text-slate-950 border-amber-500'
+                            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-amber-500'
                         }`}
                       >
                         {f.label}
@@ -6887,7 +7029,7 @@ export default function OwnerPortalPage() {
                         onClick={() => setAuditDateMode(dm.id as any)}
                         className={`px-2.5 py-1 rounded-lg text-xxs font-extrabold transition cursor-pointer ${
                           auditDateMode === dm.id
-                            ? 'bg-violet-500/20 text-violet-600 dark:text-violet-400 font-black'
+                            ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 font-black'
                             : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
                         }`}
                       >
@@ -6936,7 +7078,7 @@ export default function OwnerPortalPage() {
                   <h3 className="text-sm font-extrabold text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                     <span>1. BOOKINGS &amp; STUDENT RESERVATIONS AUDIT</span>
                   </h3>
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400">
                     {students.length || 1} Total Bookings
                   </span>
                 </div>
@@ -6963,7 +7105,7 @@ export default function OwnerPortalPage() {
                       ) : (
                         (masterAuditRoster.length > 0 ? masterAuditRoster : preRegList).map((r: any, idx: number) => (
                           <tr key={r.id || idx}>
-                            <td className="p-3 font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                            <td className="p-3 font-mono font-bold text-amber-600 dark:text-amber-400">
                               PASS-{r.id_number || r.collegeIdNumber || (7100 + idx)}
                             </td>
                             <td className="p-3">Desk Row A - Seat {r.assigned_desk_code || r.deskCode || (idx + 1)}</td>
@@ -6991,7 +7133,7 @@ export default function OwnerPortalPage() {
                     (masterAuditRoster.length > 0 ? masterAuditRoster : preRegList).map((r: any, idx: number) => (
                       <div key={r.id || idx} className="p-4 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl flex flex-col gap-2">
                         <div className="flex justify-between items-center">
-                          <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                          <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
                             PASS-{r.id_number || r.collegeIdNumber || (7100 + idx)}
                           </span>
                           <span className="px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-extrabold text-[10px]">
@@ -7025,7 +7167,7 @@ export default function OwnerPortalPage() {
                     {library?.libraryCategory === 'INSTITUTE' ? (
                       <>
                         <span>Identity Verified: <strong className="text-emerald-500">{(masterAuditRoster.length > 0 ? masterAuditRoster : preRegList).length > 0 ? '100%' : '0%'}</strong></span>
-                        <span>Active Seats: <strong className="text-indigo-500">{(masterAuditRoster.length > 0 ? masterAuditRoster : preRegList).length}</strong></span>
+                        <span>Active Seats: <strong className="text-amber-500">{(masterAuditRoster.length > 0 ? masterAuditRoster : preRegList).length}</strong></span>
                       </>
                     ) : (
                       <>
@@ -7085,7 +7227,7 @@ export default function OwnerPortalPage() {
                               </span>
                             </td>
                             <td className="p-3">
-                              <span className="px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 font-extrabold text-[10px]">
+                              <span className="px-2 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 font-extrabold text-[10px]">
                                 ACTIVE INSTITUTE SEAT
                               </span>
                             </td>
@@ -7156,7 +7298,7 @@ export default function OwnerPortalPage() {
                           <tr key={c.id || idx}>
                             <td className="p-3 font-mono font-bold text-slate-900 dark:text-white">{c.ticket_code || 'CMP-' + c.id}<br /><span className="text-[10px] text-slate-400">{c.created_at ? new Date(c.created_at).toLocaleDateString() : 'Today'}</span></td>
                             <td className="p-3 font-bold">{c.is_anonymous ? '[Anonymous Student]' : (c.student_name || 'Student')}<br /><span className="text-[10px] text-slate-400 font-mono">{c.is_anonymous ? '[Identity Protected]' : (c.student_phone || '-')}</span></td>
-                            <td className="p-3 font-bold text-indigo-600 dark:text-indigo-400">{c.category || 'Facility'}</td>
+                            <td className="p-3 font-bold text-amber-600 dark:text-amber-400">{c.category || 'Facility'}</td>
                             <td className="p-3"><span className={`px-2 py-0.5 rounded font-bold text-[10px] ${c.priority === 'HIGH' ? 'bg-rose-500/15 text-rose-600' : 'bg-amber-500/15 text-amber-600'}`}>{c.priority || 'NORMAL'}</span></td>
                             <td className="p-3 text-slate-800 dark:text-slate-200">{c.description}</td>
                             <td className="p-3"><span className={`px-2 py-0.5 rounded text-[10px] font-bold ${c.status === 'RESOLVED' ? 'bg-emerald-500/15 text-emerald-600' : 'bg-amber-500/15 text-amber-600'}`}>{c.status || 'PENDING'}</span></td>
@@ -7192,7 +7334,7 @@ export default function OwnerPortalPage() {
                     onClick={() => setComplaintFilter('ALL')}
                     className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition ${
                       complaintFilter === 'ALL'
-                        ? 'bg-violet-600 text-white border-violet-600'
+                        ? 'bg-[#ffdb4d] text-slate-950 border-amber-500'
                         : 'border-slate-200 dark:border-slate-800 text-slate-500'
                     }`}
                   >
@@ -7249,18 +7391,18 @@ export default function OwnerPortalPage() {
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono font-bold text-xs text-violet-600 dark:text-violet-400">
+                            <span className="font-mono font-bold text-xs text-amber-600 dark:text-amber-400">
                               {c.ticket_code || 'CMP-801'}
                             </span>
                             <span className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
                               {c.is_anonymous ? '🎭 Anonymous Student' : (c.student_name || 'Student')}
                             </span>
                             {c.is_anonymous && (
-                              <span className="px-2 py-0.5 rounded text-[10px] font-black bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30 uppercase tracking-wider">
+                              <span className="px-2 py-0.5 rounded text-[10px] font-black bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 uppercase tracking-wider">
                                 🎭 Anonymous Report
                               </span>
                             )}
-                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400">
                               {c.category}
                             </span>
                             <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
@@ -7324,7 +7466,7 @@ export default function OwnerPortalPage() {
                 onClick={() => setWalkInSubTab('SEATS')}
                 className={`px-5 py-2.5 rounded-2xl text-xs font-extrabold transition flex items-center gap-2 cursor-pointer ${
                   walkInSubTab === 'SEATS'
-                    ? 'bg-violet-600 text-white shadow-md shadow-violet-500/20'
+                    ? 'bg-[#ffdb4d] text-slate-950 shadow-md shadow-amber-500/20'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
@@ -7335,7 +7477,7 @@ export default function OwnerPortalPage() {
                 onClick={() => setWalkInSubTab('VISITORS')}
                 className={`px-5 py-2.5 rounded-2xl text-xs font-extrabold transition flex items-center gap-2 cursor-pointer ${
                   walkInSubTab === 'VISITORS'
-                    ? 'bg-violet-600 text-white shadow-md shadow-violet-500/20'
+                    ? 'bg-[#ffdb4d] text-slate-950 shadow-md shadow-amber-500/20'
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                 }`}
               >
@@ -7364,12 +7506,12 @@ export default function OwnerPortalPage() {
                   value={walkinLookupQuery}
                   onChange={e => setWalkinLookupQuery(e.target.value)}
                   placeholder="Enter Student ID (e.g. 2024CS1049), Phone, or Email..."
-                  className="flex-1 p-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-sm uppercase text-slate-900 dark:text-white focus:ring-2 focus:ring-violet-500 focus:outline-none"
+                  className="flex-1 p-3 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 font-mono text-sm uppercase text-slate-900 dark:text-white focus:ring-2 focus:ring-amber-500 focus:outline-none"
                 />
                 <button
                   type="submit"
                   disabled={walkinLookupLoading || !walkinLookupQuery.trim()}
-                  className="px-6 py-3 rounded-2xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white font-extrabold text-xs shadow-md shadow-violet-500/20 transition cursor-pointer flex items-center justify-center gap-2 shrink-0"
+                  className="px-6 py-3 rounded-2xl bg-[#ffdb4d] hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs shadow-md shadow-amber-500/20 transition cursor-pointer flex items-center justify-center gap-2 shrink-0"
                 >
                   {walkinLookupLoading ? 'Searching…' : '🔍 Lookup Student'}
                 </button>
@@ -7419,7 +7561,7 @@ export default function OwnerPortalPage() {
                           onClick={() => setWalkinSeatCode(s.seatCode)}
                           className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold border transition cursor-pointer ${
                             walkinSeatCode === s.seatCode
-                              ? 'bg-violet-600 text-white border-violet-600 ring-2 ring-violet-500/50'
+                              ? 'bg-[#ffdb4d] text-slate-950 border-amber-500 ring-2 ring-amber-500/50'
                               : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                           }`}
                         >
@@ -7512,7 +7654,7 @@ export default function OwnerPortalPage() {
                       />
                       <button
                         type="submit"
-                        className="w-full py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow transition cursor-pointer"
+                        className="w-full py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow transition cursor-pointer"
                       >
                         + Add to Verified Roster &amp; Proceed
                       </button>
@@ -7559,7 +7701,7 @@ export default function OwnerPortalPage() {
                   {!isCameraActive ? (
                     <button
                       onClick={startGateCamera}
-                      className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition shadow-md shadow-violet-500/20 cursor-pointer flex items-center gap-1.5"
+                      className="px-4 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-md shadow-amber-500/20 cursor-pointer flex items-center gap-1.5"
                     >
                       📷 Open Camera QR Scanner
                     </button>
@@ -7582,7 +7724,7 @@ export default function OwnerPortalPage() {
               {/* Camera Scanner Container */}
               {isCameraActive && (
                 <div className="max-w-md mx-auto p-4 rounded-2xl bg-slate-950 border border-slate-800 text-center space-y-3">
-                  <div className="relative aspect-video rounded-xl overflow-hidden bg-black flex items-center justify-center border border-violet-500/50">
+                  <div className="relative aspect-video rounded-xl overflow-hidden bg-black flex items-center justify-center border border-amber-500/50">
                     <video ref={videoRef} className="w-full h-full object-cover" />
                     <div className="absolute inset-0 border-2 border-dashed border-emerald-400 opacity-60 pointer-events-none animate-pulse flex items-center justify-center">
                       <span className="text-xxs font-mono text-emerald-400 bg-black/60 px-2 py-1 rounded">Align Student QR Here</span>
@@ -7605,7 +7747,7 @@ export default function OwnerPortalPage() {
                     value={checkinRef}
                     onChange={e => setCheckinRef(e.target.value.toUpperCase())}
                     placeholder="8A3F129B"
-                    className="w-full text-center font-mono font-extrabold text-2xl p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white uppercase tracking-widest focus:ring-2 focus:ring-violet-500"
+                    className="w-full text-center font-mono font-extrabold text-2xl p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white uppercase tracking-widest focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
 
@@ -7621,7 +7763,7 @@ export default function OwnerPortalPage() {
 
                 <button
                   type="submit"
-                  className="w-full py-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition shadow-md shadow-violet-500/20 cursor-pointer"
+                  className="w-full py-3.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-md shadow-amber-500/20 cursor-pointer"
                 >
                   ✓ Validate & Confirm Gate Admission
                 </button>
@@ -7670,7 +7812,7 @@ export default function OwnerPortalPage() {
               <div className="flex flex-wrap gap-2.5">
                 <button
                   onClick={() => setShowCheckInVisitorModal(true)}
-                  className="px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition shadow-md shadow-violet-500/20 cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 text-xs font-extrabold transition shadow-md shadow-amber-500/20 cursor-pointer"
                 >
                   🙋 Check-In Visitor (Issue/Return)
                 </button>
@@ -7709,13 +7851,13 @@ export default function OwnerPortalPage() {
               <div className="flex justify-between items-center">
                 <h4 className="font-extrabold text-sm text-slate-900 dark:text-white uppercase tracking-wider flex items-center gap-2">
                   Active Visiting Students at Desk ({deskVisitors.length})
-                  <span className="text-xxs px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-500 font-bold normal-case">
+                  <span className="text-xxs px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-500 font-bold normal-case">
                     Max 40 Mins Limit
                   </span>
                 </h4>
                 <button
                   onClick={fetchCirculationData}
-                  className="text-xs text-violet-600 dark:text-violet-400 font-semibold hover:underline cursor-pointer"
+                  className="text-xs text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer"
                 >
                   🔄 Refresh Visitors
                 </button>
@@ -7814,7 +7956,7 @@ export default function OwnerPortalPage() {
                 </h4>
                 <button
                   onClick={fetchCirculationData}
-                  className="text-xs text-violet-600 dark:text-violet-400 font-semibold hover:underline cursor-pointer"
+                  className="text-xs text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer"
                 >
                   🔄 Refresh List
                 </button>
@@ -7858,7 +8000,7 @@ export default function OwnerPortalPage() {
                                 {new Date(loan.due_at).toLocaleDateString()}
                               </span>
                               {loan.reissue_count > 0 && (
-                                <span className="text-[10px] block text-violet-500 font-normal">Reissued ×{loan.reissue_count}</span>
+                                <span className="text-[10px] block text-amber-500 font-normal">Reissued ×{loan.reissue_count}</span>
                               )}
                             </td>
                             <td className="p-3">
@@ -7875,7 +8017,7 @@ export default function OwnerPortalPage() {
                             <td className="p-3 text-right space-x-2">
                               <button
                                 onClick={() => handleReissueBook(loan.loan_id)}
-                                className="px-2.5 py-1 rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400 hover:bg-violet-500/20 text-xxs font-bold transition cursor-pointer"
+                                className="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20 text-xxs font-bold transition cursor-pointer"
                               >
                                 ⏳ Extend / Reissue
                               </button>
@@ -7984,7 +8126,7 @@ export default function OwnerPortalPage() {
                 </button>
                 <button
                   onClick={handleAddBookToCatalog}
-                  className="flex-1 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs"
+                  className="flex-1 py-2.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs"
                 >
                   Save Book
                 </button>
@@ -8032,7 +8174,7 @@ export default function OwnerPortalPage() {
                     <button
                       type="button"
                       onClick={handleSearchStudentProfile}
-                      className="px-3 py-2 bg-violet-600 text-white rounded-xl font-bold"
+                      className="px-3 py-2 bg-[#ffdb4d] text-slate-950 rounded-xl font-extrabold"
                     >
                       Search
                     </button>
@@ -8044,7 +8186,7 @@ export default function OwnerPortalPage() {
                           key={p.id}
                           onClick={() => setSelectedProfile(p)}
                           className={`p-2 rounded-lg border text-xxs cursor-pointer flex justify-between ${
-                            selectedProfile?.id === p.id ? 'border-violet-500 bg-violet-500/10 font-bold' : 'border-slate-200 dark:border-slate-800'
+                            selectedProfile?.id === p.id ? 'border-amber-500 bg-amber-500/10 font-bold' : 'border-slate-200 dark:border-slate-800'
                           }`}
                         >
                           <span>{p.full_name} ({p.institute_id_number || p.phone})</span>
@@ -8107,7 +8249,10 @@ export default function OwnerPortalPage() {
                     onChange={e => setVisitorCheckInPurpose(e.target.value)}
                     className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-200 font-bold"
                   >
-                    <option value="ISSUE">Book Issue</option>
+                    <option value="BOOK_ISSUE">📚 Book Issue (30-min window)</option>
+                    <option value="MEETING">👥 Meeting / Discussion Room</option>
+                    <option value="STUDY">📖 Study / Short-Term Pass</option>
+                    <option value="ISSUE">Book Issue (Standard)</option>
                     <option value="REISSUE">Book Reissue / Renewal</option>
                     <option value="RETURN">Book Return</option>
                     <option value="CIRCULATION">General Catalog Consultation</option>
@@ -8127,7 +8272,7 @@ export default function OwnerPortalPage() {
                     <button
                       type="button"
                       onClick={handleSearchStudentProfile}
-                      className="px-3 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs"
+                      className="px-3 py-2.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs"
                     >
                       Search
                     </button>
@@ -8139,7 +8284,7 @@ export default function OwnerPortalPage() {
                           key={p.id}
                           onClick={() => setSelectedProfile(p)}
                           className={`p-2 rounded-lg border text-xxs cursor-pointer flex justify-between ${
-                            selectedProfile?.id === p.id ? 'border-violet-500 bg-violet-500/10 font-bold' : 'border-slate-200 dark:border-slate-800'
+                            selectedProfile?.id === p.id ? 'border-amber-500 bg-amber-500/10 font-bold' : 'border-slate-200 dark:border-slate-800'
                           }`}
                         >
                           <span>{p.full_name} ({p.institute_id_number || p.phone})</span>
@@ -8169,7 +8314,7 @@ export default function OwnerPortalPage() {
                 </button>
                 <button
                   onClick={handleCheckInVisitorSubmit}
-                  className="flex-1 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white font-bold text-xs shadow-md shadow-violet-500/20"
+                  className="flex-1 py-2.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-md shadow-amber-500/20"
                 >
                   ✓ Check-In Visitor
                 </button>
@@ -8268,9 +8413,9 @@ export default function OwnerPortalPage() {
               </div>
 
               {/* Card 2: Entries This Week */}
-              <div className="rounded-2xl border border-indigo-200 dark:border-indigo-900/40 bg-gradient-to-br from-indigo-500/5 via-white to-white dark:from-indigo-950/20 dark:via-[#0c1220] dark:to-[#0c1220] p-4 shadow-sm">
+              <div className="rounded-2xl border border-amber-200 dark:border-amber-900/40 bg-gradient-to-br from-amber-500/5 via-white to-white dark:from-amber-950/20 dark:via-[#0c1220] dark:to-[#0c1220] p-4 shadow-sm">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">
+                  <span className="text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
                     This Week
                   </span>
                   <span className="text-lg">📅</span>
@@ -8348,7 +8493,7 @@ export default function OwnerPortalPage() {
             </div>
 
             {/* SECTION 2: REPORT 6 — SINGLE STUDENT LOOKUP (ALWAYS VISIBLE AT TOP) */}
-            <div className="rounded-2xl border border-violet-200 dark:border-violet-900/50 bg-gradient-to-br from-violet-50/50 via-white to-white dark:from-[#13112c] dark:via-[#0c1220] dark:to-[#0c1220] p-5 shadow-sm space-y-4">
+            <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-gradient-to-br from-amber-50/50 via-white to-white dark:from-[#171206] dark:via-[#0c1220] dark:to-[#0c1220] p-5 shadow-sm space-y-4">
               <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2">
@@ -8380,13 +8525,13 @@ export default function OwnerPortalPage() {
                     onChange={(e) => setStudentLookupQuery(e.target.value)}
                     onKeyDown={(e) => e.key === 'Enter' && handleStudentLookupSearch()}
                     placeholder="Type Institute ID (e.g. IITB-2024-CS-042), Email, or Phone..."
-                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                    className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />
                 </div>
                 <button
                   onClick={() => handleStudentLookupSearch()}
                   disabled={studentLookupLoading || !studentLookupQuery.trim()}
-                  className="px-5 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 disabled:opacity-50 text-white font-bold text-xs shadow-md shadow-violet-500/20 transition flex items-center justify-center gap-1.5 shrink-0"
+                  className="px-5 py-2.5 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-extrabold text-xs shadow-md shadow-amber-500/20 transition flex items-center justify-center gap-1.5 shrink-0"
                 >
                   {studentLookupLoading ? (
                     <>
@@ -8505,7 +8650,7 @@ export default function OwnerPortalPage() {
                   onClick={() => setReportSubTab('students')}
                   className={`py-2 px-3.5 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 ${
                     reportSubTab === 'students'
-                      ? 'bg-violet-600 text-white shadow-sm'
+                      ? 'bg-[#ffdb4d] text-slate-950 shadow-sm'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
@@ -8516,7 +8661,7 @@ export default function OwnerPortalPage() {
                   onClick={() => setReportSubTab('bookings')}
                   className={`py-2 px-3.5 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 ${
                     reportSubTab === 'bookings'
-                      ? 'bg-violet-600 text-white shadow-sm'
+                      ? 'bg-[#ffdb4d] text-slate-950 shadow-sm'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
@@ -8527,7 +8672,7 @@ export default function OwnerPortalPage() {
                   onClick={() => setReportSubTab('seats')}
                   className={`py-2 px-3.5 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 ${
                     reportSubTab === 'seats'
-                      ? 'bg-violet-600 text-white shadow-sm'
+                      ? 'bg-[#ffdb4d] text-slate-950 shadow-sm'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
@@ -8538,7 +8683,7 @@ export default function OwnerPortalPage() {
                   onClick={() => setReportSubTab('activity')}
                   className={`py-2 px-3.5 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 ${
                     reportSubTab === 'activity'
-                      ? 'bg-violet-600 text-white shadow-sm'
+                      ? 'bg-[#ffdb4d] text-slate-950 shadow-sm'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
@@ -8549,7 +8694,7 @@ export default function OwnerPortalPage() {
                   onClick={() => setReportSubTab('girls')}
                   className={`py-2 px-3.5 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 ${
                     reportSubTab === 'girls'
-                      ? 'bg-violet-600 text-white shadow-sm'
+                      ? 'bg-[#ffdb4d] text-slate-950 shadow-sm'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
@@ -8560,7 +8705,7 @@ export default function OwnerPortalPage() {
                   onClick={() => setReportSubTab('sessions')}
                   className={`py-2 px-3.5 rounded-xl text-xs font-bold transition whitespace-nowrap flex items-center gap-1.5 ${
                     reportSubTab === 'sessions'
-                      ? 'bg-violet-600 text-white shadow-sm'
+                      ? 'bg-[#ffdb4d] text-slate-950 shadow-sm'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
                   }`}
                 >
@@ -8580,7 +8725,7 @@ export default function OwnerPortalPage() {
                       <select
                         value={reportSelectedSeatId}
                         onChange={(e) => setReportSelectedSeatId(e.target.value)}
-                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:outline-none focus:ring-2 focus:ring-violet-500"
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white text-xs font-bold focus:outline-none focus:ring-2 focus:ring-amber-500"
                       >
                         {liveSeats && liveSeats.length > 0 ? (
                           liveSeats.map((s: any) => (
@@ -8699,7 +8844,7 @@ export default function OwnerPortalPage() {
                     value={reportTableFilter}
                     onChange={(e) => setReportTableFilter(e.target.value)}
                     placeholder="Filter records on-screen..."
-                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-violet-500"
+                    className="w-full px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white text-xs placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-amber-500"
                   />
                 </div>
               </div>

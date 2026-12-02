@@ -3,6 +3,8 @@ import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { QRCodeCanvas } from 'qrcode.react';
 import { api } from '../lib/api';
 import { useTranslation } from 'react-i18next';
+import { useTheme } from '../theme/ThemeContext';
+import { supabase } from '../lib/supabase';
 import Navbar from '../components/Navbar';
 import StudentSidebar from '../components/StudentSidebar';
 
@@ -27,6 +29,11 @@ interface StudentBooking {
   locality?: string;
   city?: string;
   dispute_resolution_status?: string;
+  is_temporarily_out?: boolean;
+  stepped_out_at?: string;
+  stepped_out_reason?: string;
+  max_away_minutes?: number;
+  reduced_by_minutes?: number;
 }
 
 interface WalletData {
@@ -46,9 +53,19 @@ interface WalletTx {
 
 export default function StudentDashboardPage() {
   const { i18n } = useTranslation();
+  const { resolvedTheme } = useTheme();
   const isHi = i18n.language?.startsWith('hi');
   const [searchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState<'dashboard' | 'bookings' | 'passes' | 'wallet' | 'books' | 'libraries' | 'privacy' | 'active' | 'complaints' | 'waitlists'>('dashboard');
+  const [bookingSubTab, setBookingSubTab] = useState<'Upcoming' | 'Now' | 'Past' | 'Cancelled'>('Upcoming');
+  const [actionBooking, setActionBooking] = useState<StudentBooking | null>(null);
+  const [myQueueEntry, setMyQueueEntry] = useState<any | null>(null);
+  const [nowTick, setNowTick] = useState<number>(Date.now());
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const tab = searchParams.get('tab');
@@ -60,36 +77,49 @@ export default function StudentDashboardPage() {
   const [wallet, setWallet] = useState<WalletData | null>(null);
   const [transactions, setTransactions] = useState<WalletTx[]>([]);
   const [loading, setLoading] = useState(true);
+  const [topupLoading, setTopupLoading] = useState(false);
 
-  // Mock variables for UI redesign
-  const profile = { name: "Student", full_name: "Student User", avatar_url: "https://api.dicebear.com/7.x/avataaars/svg?seed=Felix" };
-  const userEmail = "student@example.com";
+  // Temporary Out State
+  const [showTempOutModal, setShowTempOutModal] = useState(false);
+  const [tempOutReason, setTempOutReason] = useState('LUNCH_BREAK');
+  const [tempOutNotes, setTempOutNotes] = useState('');
+  const [tempOutSubmitting, setTempOutSubmitting] = useState(false);
+
+  // Reduce Time State
+  const [showReduceTimeModal, setShowReduceTimeModal] = useState(false);
+  const [reduceMinutes, setReduceMinutes] = useState(30);
+  const [reduceSubmitting, setReduceSubmitting] = useState(false);
+
+  // User dynamic profile state
+  const [currentUserEmail, setCurrentUserEmail] = useState<string>('');
+  const [currentUserName, setCurrentUserName] = useState<string>('Student');
+  const [myInstitution, setMyInstitution] = useState<any>(null);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      if (session?.user?.email) {
+        setCurrentUserEmail(session.user.email);
+        const name = session.user.user_metadata?.full_name || session.user.email.split('@')[0];
+        setCurrentUserName(name);
+      }
+    });
+  }, []);
+
+  const profile = { 
+    name: currentUserName, 
+    full_name: currentUserName, 
+    avatar_url: `https://api.dicebear.com/7.x/avataaars/svg?seed=${encodeURIComponent(currentUserName)}` 
+  };
+  const userEmail = currentUserEmail || myInstitution?.userEmail || "student@iitbhilai.ac.in";
   const getGreeting = () => "Welcome back";
   const savedLibraries: any[] = [];
-  const mockWaitlists = [
-    { id: 1, name: 'Pragati Study Point', location: 'Talwandi, Kota', date: '25 Sep 2026', pos: 5, est: '~ 2 days', img: 'https://images.unsplash.com/photo-1507842217343-583bb7270b66?q=80&w=400&auto=format&fit=crop', tags: ['AC', 'WiFi', 'Quiet Zone'] },
-    { id: 2, name: 'The Study Hub', location: 'Vijay Nagar, Indore', date: '22 Sep 2026', pos: 2, est: '~ 1 day', img: 'https://images.unsplash.com/photo-1497633762265-9d179a990aa6?q=80&w=400&auto=format&fit=crop', tags: ['WiFi', 'Power Backup', 'Cafeteria'] },
-    { id: 3, name: 'Scholars Point', location: 'Rajwada, Indore', date: '20 Sep 2026', pos: 8, est: '~ 3 days', img: 'https://images.unsplash.com/photo-1512820790803-83ca734da794?q=80&w=400&auto=format&fit=crop', tags: ['AC', 'WiFi', 'Group Study'] },
-  ];
+  const mockWaitlists: any[] = [];
 
-  const mockPayments = [
-    { id: '1', date: '27 Sep 2026', desc: 'Seat Booking', library: 'Pragati Study Point', amount: '₹ 800', status: 'Paid' },
-    { id: '2', date: '22 Sep 2026', desc: 'Monthly Pass', library: 'The Study Hub', amount: '₹ 1,000', status: 'Paid' },
-    { id: '3', date: '18 Sep 2026', desc: 'Fine Payment', library: 'Scholars Point', amount: '₹ 50', status: 'Paid' },
-    { id: '4', date: '10 Sep 2026', desc: 'Seat Booking', library: 'Focus Library', amount: '₹ 700', status: 'Failed' },
-    { id: '5', date: '02 Sep 2026', desc: 'Wallet Top Up', library: '—', amount: '₹ 1,000', status: 'Paid' },
-  ];
+  const mockPayments: any[] = [];
 
-  const mockComplaintsList = [
-    { id: '#C2026001', title: 'WiFi not working', desc: 'The internet is not working in the 2nd floor reading area.', lib: 'Pragati Study Point', date: '25 Sep 2026', status: 'OPEN', icon: '📶', bg: 'bg-amber-500', text: 'text-amber-500' },
-    { id: '#C2026002', title: 'AC not working', desc: 'The AC is not functioning properly in the main hall.', lib: 'The Study Hub', date: '22 Sep 2026', status: 'IN_PROGRESS', icon: '❄️', bg: 'bg-blue-500', text: 'text-blue-500' },
-    { id: '#C2026003', title: 'Seat cleaning issue', desc: 'The seats are not cleaned regularly.', lib: 'Scholars Point', date: '18 Sep 2026', status: 'RESOLVED', icon: '🪑', bg: 'bg-emerald-500', text: 'text-emerald-500' },
-    { id: '#C2026004', title: 'Charging port not working', desc: 'Charging ports at window seats are not working.', lib: 'Focus Library', date: '10 Sep 2026', status: 'CLOSED', icon: '🔌', bg: 'bg-gray-500', text: 'text-gray-500' },
-  ];
+  const mockComplaintsList: any[] = [];
 
-  const mockBooksLoan = [
-    { id: '1', title: 'Indian Polity', author: 'M. Laxmikanth', lib: 'Pragati Study Point, Vijay Nagar', borrowed: '2 Oct 2026', due: '16 Oct 2026', daysLeft: 14, img: 'https://m.media-amazon.com/images/I/71X8Nd-b91L._AC_UF1000,1000_QL80_.jpg' }
-  ];
+  const mockBooksLoan: any[] = [];
 
   const mockCatalog = [
     { id: '1', title: 'A Brief History of Modern India', author: 'Rajiv Ahir', cat: 'History', free: 1 },
@@ -100,6 +130,26 @@ export default function StudentDashboardPage() {
   ];
   const formatTime = (d: string) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const formatDate = (d: string) => new Date(d).toLocaleDateString();
+  const formatSmartDateLabel = (d: string) => {
+    const target = new Date(d);
+    const today = new Date();
+    const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+    const targetStart = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+    const diffDays = Math.round((targetStart - todayStart) / 86400000);
+    if (diffDays === 0) return 'Today';
+    if (diffDays === 1) return 'Tomorrow';
+    if (diffDays === -1) return 'Yesterday';
+    return target.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
+  };
+  const formatCountdown = (diffMs: number) => {
+    if (diffMs <= 0) return '00:00';
+    const totalMins = Math.floor(diffMs / 60000);
+    const days = Math.floor(totalMins / (60 * 24));
+    const hrs = Math.floor((totalMins % (60 * 24)) / 60);
+    const mins = totalMins % 60;
+    if (days > 0) return `${days}d ${hrs}h`;
+    return `${String(hrs).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+  };
   const setSelectedBooking = (b: any) => {};
   const setShowTimelineModal = (v: boolean) => {};
   const setShowExtensionModal = (v: boolean) => {};
@@ -274,6 +324,63 @@ export default function StudentDashboardPage() {
     }
   };
 
+  const handleTemporaryOut = async (bookingId: string) => {
+    setTempOutSubmitting(true);
+    try {
+      const { data } = await api.post(`/api/v1/bookings/${bookingId}/temporary-out`, {
+        reason: tempOutReason,
+        notes: tempOutNotes,
+        maxAwayMinutes: 45
+      });
+      if (data?.success) {
+        alert(`⚠️ Temporary out marked (${tempOutReason}). Please return within 45 minutes to prevent seat release.`);
+        setShowTempOutModal(false);
+        fetchDashboard();
+      } else {
+        alert(data?.message || 'Failed to mark temporary out.');
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Error marking temporary out.');
+    } finally {
+      setTempOutSubmitting(false);
+    }
+  };
+
+  const handleReturnBack = async (bookingId: string) => {
+    try {
+      const { data } = await api.post(`/api/v1/bookings/${bookingId}/return-back`, {});
+      if (data?.success) {
+        alert('✅ Welcome back! Your seat status is active.');
+        fetchDashboard();
+      } else {
+        alert(data?.message || 'Failed to return back.');
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Error returning back.');
+    }
+  };
+
+  const handleReduceTime = async (bookingId: string) => {
+    setReduceSubmitting(true);
+    try {
+      const { data } = await api.post(`/api/v1/bookings/${bookingId}/reduce-time`, {
+        reduceMinutes,
+        reason: 'Student early departure'
+      });
+      if (data?.success) {
+        alert(`⚡ Booking shortened by ${reduceMinutes} minutes. Seat slot released for waiting students!`);
+        setShowReduceTimeModal(false);
+        fetchDashboard();
+      } else {
+        alert(data?.message || 'Failed to reduce booking time.');
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Error reducing booking time.');
+    } finally {
+      setReduceSubmitting(false);
+    }
+  };
+
   const handleViewTimeline = async (bookingId: string) => {
     setSelectedTimelineId(bookingId);
     setLoadingTimeline(true);
@@ -375,7 +482,7 @@ export default function StudentDashboardPage() {
 
   const fetchDashboard = async () => {
     try {
-      const [dashRes, walletRes, txRes, loansRes, visitRes, statsRes, vReqRes, pVacRes, logsRes, allLibsRes, resPassRes] = await Promise.allSettled([
+      const [dashRes, walletRes, txRes, loansRes, visitRes, statsRes, vReqRes, pVacRes, logsRes, allLibsRes, resPassRes, myInstRes, myLibsRes, queueRes] = await Promise.allSettled([
         api.get('/api/v1/student/dashboard'),
         api.get('/api/v1/students/me/wallet'),
         api.get('/api/v1/students/me/wallet/transactions'),
@@ -386,8 +493,24 @@ export default function StudentDashboardPage() {
         api.get('/api/v1/students/me/pending-vacate-requests'),
         api.get('/api/v1/students/me/data-access-log'),
         api.get('/api/v1/libraries/all'),
-        api.get('/api/v1/student/reserved-pass')
+        api.get('/api/v1/student/reserved-pass'),
+        api.get('/api/v1/students/me/my-institution'),
+        api.get('/api/v1/students/me/my-libraries'),
+        api.get('/api/v1/students/me/queue-status')
       ]);
+
+      if (queueRes && queueRes.status === 'fulfilled' && queueRes.value.data?.success && queueRes.value.data?.data?.id) {
+        setMyQueueEntry(queueRes.value.data.data);
+      } else {
+        setMyQueueEntry(null);
+      }
+
+      if (myInstRes && myInstRes.status === 'fulfilled' && myInstRes.value.data?.success) {
+        setMyInstitution(myInstRes.value.data.data);
+      }
+      if (myLibsRes && myLibsRes.status === 'fulfilled' && myLibsRes.value.data?.success) {
+        setMyLibraries(myLibsRes.value.data.data || []);
+      }
 
       if (dashRes.status === 'fulfilled' && dashRes.value.data?.success) {
         setBookings(dashRes.value.data.data.bookings || []);
@@ -493,8 +616,18 @@ export default function StudentDashboardPage() {
     return acc + (isNaN(diffHours) ? 3 : diffHours);
   }, 0);
 
-  const upcomingBookings = bookings.filter(b => (b.status === 'BOOKED' || b.status === 'IN_USE') && new Date(b.valid_until) >= new Date());
-  const pastBookings = bookings.filter(b => b.status === 'COMPLETED' || ((b.status === 'BOOKED' || b.status === 'IN_USE') && new Date(b.valid_until) < new Date()));
+  const upcomingBookings = bookings
+    .filter(b => (b.status === 'BOOKED' || b.status === 'IN_USE') && new Date(b.valid_until).getTime() >= nowTick)
+    .sort((a, b) => new Date(a.valid_from).getTime() - new Date(b.valid_from).getTime());
+  const nowBookings = bookings
+    .filter(b =>
+      b.status === 'IN_USE' ||
+      ((b.status === 'BOOKED' || b.is_temporarily_out) &&
+        new Date(b.valid_from).getTime() <= nowTick &&
+        new Date(b.valid_until).getTime() >= nowTick)
+    )
+    .sort((a, b) => new Date(a.valid_from).getTime() - new Date(b.valid_from).getTime());
+  const pastBookings = bookings.filter(b => b.status === 'COMPLETED' || ((b.status === 'BOOKED' || b.status === 'IN_USE') && new Date(b.valid_until).getTime() < nowTick));
   const cancelledBookings = bookings.filter(b => b.status === 'CANCELLED');
 
   // ── Sidebar open/close state
@@ -617,25 +750,35 @@ export default function StudentDashboardPage() {
                         <button className="text-[10px] font-bold text-[#d4af37] hover:underline">View All</button>
                      </div>
                      <div className="space-y-2">
+                        {bookings.length > 0 ? (
+                          <div className="flex items-center gap-3 bg-emerald-50/50 dark:bg-emerald-900/10 p-2.5 rounded-xl border border-emerald-100/50 dark:border-emerald-900/30">
+                             <div className="w-8 h-8 shrink-0 bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400 rounded-lg flex items-center justify-center text-sm">✅</div>
+                             <div className="min-w-0">
+                                <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">Seat {bookings[0].seat_code} Confirmed</h4>
+                                <p className="text-[10px] font-medium text-gray-500 dark:text-gray-400 truncate">{bookings[0].library_name || 'Central Library - IIT Bhilai'}</p>
+                             </div>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-3 bg-amber-50/50 dark:bg-amber-900/10 p-2.5 rounded-xl border border-amber-100/50 dark:border-amber-900/30">
+                             <div className="w-8 h-8 shrink-0 bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400 rounded-lg flex items-center justify-center text-sm">🏛️</div>
+                             <div className="min-w-0">
+                                <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">Ready to Book</h4>
+                                <p className="text-[10px] font-medium text-gray-500 dark:text-gray-400 truncate">Book your reserved seat 3 days prior</p>
+                             </div>
+                          </div>
+                        )}
                         <div className="flex items-center gap-3 bg-emerald-50/50 dark:bg-emerald-900/10 p-2.5 rounded-xl border border-emerald-100/50 dark:border-emerald-900/30">
-                           <div className="w-8 h-8 shrink-0 bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400 rounded-lg flex items-center justify-center text-sm">✅</div>
+                           <div className="w-8 h-8 shrink-0 bg-emerald-100 dark:bg-emerald-900/50 text-emerald-600 dark:text-emerald-400 rounded-lg flex items-center justify-center text-sm">💳</div>
                            <div className="min-w-0">
-                              <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">Your seat is confirmed</h4>
-                              <p className="text-[10px] font-medium text-gray-500 dark:text-gray-400 truncate">Pragati Study Point • Today, 4:30 PM</p>
-                           </div>
-                        </div>
-                        <div className="flex items-center gap-3 bg-rose-50/50 dark:bg-rose-900/10 p-2.5 rounded-xl border border-rose-100/50 dark:border-rose-900/30">
-                           <div className="w-8 h-8 shrink-0 bg-rose-100 dark:bg-rose-900/50 text-rose-600 dark:text-rose-400 rounded-lg flex items-center justify-center text-sm">⚠️</div>
-                           <div className="min-w-0">
-                              <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">Payment due soon</h4>
-                              <p className="text-[10px] font-medium text-rose-500 dark:text-rose-400 truncate">₹800 due in 2 days</p>
+                              <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">Good Standing</h4>
+                              <p className="text-[10px] font-medium text-emerald-600 dark:text-emerald-400 truncate">{wallet?.fineOwed ? `₹${wallet.fineOwed} Fine` : '₹0.00 Outstanding Dues'}</p>
                            </div>
                         </div>
                         <div className="flex items-center gap-3 bg-blue-50/50 dark:bg-blue-900/10 p-2.5 rounded-xl border border-blue-100/50 dark:border-blue-900/30">
-                           <div className="w-8 h-8 shrink-0 bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 rounded-lg flex items-center justify-center text-sm">📖</div>
+                           <div className="w-8 h-8 shrink-0 bg-blue-100 dark:bg-blue-900/50 text-blue-600 dark:text-blue-400 rounded-lg flex items-center justify-center text-sm">🎓</div>
                            <div className="min-w-0">
-                              <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">New books available</h4>
-                              <p className="text-[10px] font-medium text-gray-500 dark:text-gray-400 truncate">at The Study Hub</p>
+                              <h4 className="text-xs font-bold text-gray-900 dark:text-white truncate">Institutional Access Active</h4>
+                              <p className="text-[10px] font-medium text-gray-500 dark:text-gray-400 truncate">100% Free Campus Study Pass</p>
                            </div>
                         </div>
                      </div>
@@ -650,7 +793,7 @@ export default function StudentDashboardPage() {
                        <div className="w-10 h-10 rounded-xl bg-[#ffdb4d]/20 text-[#d4af37] flex items-center justify-center text-lg shrink-0">📅</div>
                        <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight">My Bookings</h3>
                     </div>
-                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">1</div>
+                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">{bookings.length}</div>
                     <div className="text-[#d4af37] text-xs font-bold flex items-center gap-1 group-hover:underline mt-auto">View All <span className="text-lg leading-none">&rarr;</span></div>
                  </div>
                  <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex flex-col hover:border-[#ffdb4d] transition group cursor-pointer shadow-sm" onClick={() => setActiveTab('wallet')}>
@@ -658,70 +801,101 @@ export default function StudentDashboardPage() {
                        <div className="w-10 h-10 rounded-xl bg-rose-100 dark:bg-rose-900/20 text-rose-500 flex items-center justify-center text-lg shrink-0">💳</div>
                        <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight">Dues</h3>
                     </div>
-                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">₹800</div>
-                    <div className="text-[#d4af37] text-xs font-bold flex items-center gap-1 group-hover:underline mt-auto">Pay Now <span className="text-lg leading-none">&rarr;</span></div>
+                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">{wallet?.fineOwed ? `₹${wallet.fineOwed}` : '₹0'}</div>
+                    <div className="text-[#d4af37] text-xs font-bold flex items-center gap-1 group-hover:underline mt-auto">{wallet?.fineOwed ? 'Pay Fine' : 'Good Standing'} <span className="text-lg leading-none">&rarr;</span></div>
                  </div>
-                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex flex-col hover:border-[#ffdb4d] transition group cursor-pointer shadow-sm" onClick={() => navigate('/search')}>
+                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex flex-col hover:border-[#ffdb4d] transition group cursor-pointer shadow-sm" onClick={() => navigate('/library/09e84007-a7c0-4a32-adc9-08fb71de126f')}>
                     <div className="flex items-center gap-3 mb-4">
                        <div className="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/20 text-emerald-500 flex items-center justify-center text-lg shrink-0">🏛️</div>
-                       <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight">My Libraries</h3>
+                       <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight">My Institution</h3>
                     </div>
-                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">3</div>
-                    <div className="text-[#d4af37] text-xs font-bold flex items-center gap-1 group-hover:underline mt-auto">View All <span className="text-lg leading-none">&rarr;</span></div>
+                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">1</div>
+                    <div className="text-[#d4af37] text-xs font-bold flex items-center gap-1 group-hover:underline mt-auto">Central Library &rarr;</div>
                  </div>
                  <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex flex-col hover:border-[#ffdb4d] transition group cursor-pointer shadow-sm" onClick={() => setActiveTab('waitlists' as any)}>
                     <div className="flex items-center gap-3 mb-4">
                        <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/20 text-amber-500 flex items-center justify-center text-lg shrink-0">⏳</div>
                        <h3 className="font-bold text-gray-900 dark:text-white text-sm leading-tight">My Waitlists</h3>
                     </div>
-                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">1</div>
+                    <div className="text-3xl font-black text-gray-900 dark:text-white mb-4">{myQueueEntry ? 1 : mockWaitlists.length}</div>
                     <div className="text-[#d4af37] text-xs font-bold flex items-center gap-1 group-hover:underline mt-auto">View All <span className="text-lg leading-none">&rarr;</span></div>
                  </div>
               </div>
 
               {/* ACTION CARDS ROW */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                 {/* Current Booking */}
-                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col justify-between shadow-sm">
-                    <div className="flex justify-between items-center mb-6">
-                       <h3 className="font-black text-gray-900 dark:text-white text-lg">Current Booking</h3>
-                       <button onClick={() => setActiveTab('bookings')} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
-                    </div>
-                    <div className="flex gap-4">
-                       <img src="https://images.unsplash.com/photo-1507842217343-583bb7270b66?w=200" alt="Lib" className="w-24 h-28 object-cover rounded-xl border border-gray-200 dark:border-[#222] shadow-sm" />
-                       <div className="flex-1">
-                          <div className="inline-block px-2.5 py-1 bg-[#ffdb4d] text-black text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm">PASS</div>
-                          <h4 className="font-black text-gray-900 dark:text-white text-xl mb-1">Seat 9</h4>
-                          <p className="text-xs font-medium text-gray-500 dark:text-gray-400 leading-tight mb-3">Pragati Study Point, Vijay Nagar</p>
-                          <div className="text-[11px] text-gray-500 dark:text-gray-400 font-bold space-y-1">
-                             <div className="flex items-center gap-1.5"><span className="opacity-70">⏱️</span> 08:00 AM - 10:00 PM</div>
-                             <div className="flex items-center gap-1.5"><span className="opacity-70">📅</span> 27 Sep 2026</div>
-                          </div>
+                                   {/* Current Booking */}
+                  <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col justify-between shadow-sm">
+                     <div className="flex justify-between items-center mb-6">
+                        <h3 className="font-black text-gray-900 dark:text-white text-lg">Current Booking</h3>
+                        <button onClick={() => setActiveTab('bookings')} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
+                     </div>
+                     {(nowBookings[0] || upcomingBookings[0] || bookings[0]) ? (() => {
+                       const homeB = nowBookings[0] || upcomingBookings[0] || bookings[0];
+                       const isChecked = homeB.status === 'IN_USE' || Boolean(homeB.checked_in_at);
+                       const badgeLabel = isChecked
+                         ? 'IN USE'
+                         : new Date(homeB.valid_from).getTime() > nowTick
+                         ? 'UPCOMING PASS'
+                         : 'READY FOR CHECK-IN';
+                       return (
+                       <>
+                         <div className="flex gap-4">
+                            <div className="w-24 h-28 bg-[#161f33] rounded-xl border border-amber-500/30 flex flex-col items-center justify-center p-2 text-center shrink-0">
+                              <span className="text-2xl mb-1">🏛️</span>
+                              <span className="text-[10px] font-mono font-bold text-amber-300">IIT Bhilai</span>
+                            </div>
+                            <div className="flex-1">
+                               <div className="inline-block px-2.5 py-1 bg-[#ffdb4d] text-black text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm">{badgeLabel}</div>
+                               <h4 className="font-black text-gray-900 dark:text-white text-xl mb-1">Seat {homeB.seat_code || 'S-01'}</h4>
+                               <p className="text-xs font-medium text-gray-500 dark:text-gray-400 leading-tight mb-3">{homeB.library_name || 'Central Library - IIT Bhilai'}</p>
+                               <div className="text-[11px] text-gray-500 dark:text-gray-400 font-bold space-y-1">
+                                  <div className="flex items-center gap-1.5"><span className="opacity-70">⏱️</span> {homeB.valid_from ? formatTime(homeB.valid_from) : '08:00 AM'} - {homeB.valid_until ? formatTime(homeB.valid_until) : '12:00 PM'}</div>
+                                  <div className="flex items-center gap-1.5"><span className="opacity-70">📅</span> {homeB.valid_from ? formatSmartDateLabel(homeB.valid_from) : 'Today'}</div>
+                               </div>
+                            </div>
+                         </div>
+                         <div className="grid grid-cols-2 gap-3 mt-6">
+                            <button onClick={() => navigate(`/booking/${homeB.id}/confirmed`)} className="bg-[#ffdb4d] text-slate-950 py-2.5 rounded-xl text-xs font-bold hover:bg-[#f59e0b] transition shadow-sm cursor-pointer">Open Pass</button>
+                            <button onClick={() => setActiveTab('bookings')} className="bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-[#333] text-gray-700 dark:text-gray-300 py-2.5 rounded-xl text-xs font-bold hover:bg-gray-50 dark:hover:bg-[#222] transition shadow-sm cursor-pointer">Details</button>
+                         </div>
+                       </>
+                       );
+                     })() : (
+                       <div className="text-center py-6 flex flex-col items-center justify-center">
+                         <span className="text-3xl mb-2">🎟️</span>
+                         <h4 className="font-bold text-sm text-gray-900 dark:text-white">No active bookings</h4>
+                         <p className="text-xs text-gray-500 dark:text-gray-400 mt-1 mb-4">Book your study seat at Central Library - IIT Bhilai</p>
+                         <button onClick={() => navigate('/library/09e84007-a7c0-4a32-adc9-08fb71de126f')} className="px-5 py-2.5 rounded-xl bg-[#ffdb4d] text-slate-950 font-bold text-xs shadow-md">
+                           + Book a Seat
+                         </button>
                        </div>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3 mt-6">
-                       <button className="bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-[#333] text-gray-700 dark:text-gray-300 py-2.5 rounded-xl text-xs font-bold hover:bg-gray-50 dark:hover:bg-[#222] transition shadow-sm">Open Pass</button>
-                       <button className="bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-[#333] text-gray-700 dark:text-gray-300 py-2.5 rounded-xl text-xs font-bold hover:bg-gray-50 dark:hover:bg-[#222] transition shadow-sm">Details</button>
-                    </div>
-                 </div>
+                     )}
+                  </div>
 
-                 {/* Upcoming Dues */}
-                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col justify-between shadow-sm">
-                    <div className="flex justify-between items-center mb-6">
-                       <h3 className="font-black text-gray-900 dark:text-white text-lg">Upcoming Dues</h3>
-                       <button onClick={() => setActiveTab('wallet')} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
-                    </div>
-                    <div className="flex items-start gap-4 mb-5">
-                       <div className="w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-900/10 border border-rose-100 dark:border-rose-900/30 text-rose-500 flex items-center justify-center text-2xl shrink-0">💳</div>
-                       <div>
-                          <div className="text-3xl font-black text-gray-900 dark:text-white leading-none mb-2">₹800</div>
-                          <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-0.5">Library Membership</h4>
-                          <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-3">Pragati Study Point</p>
-                          <p className="text-[10px] text-rose-500 font-bold uppercase tracking-wider">Due in 2 days • 27 Sep 2026</p>
-                       </div>
-                    </div>
-                    <button onClick={() => setActiveTab('wallet')} className="w-full bg-[#ffdb4d] hover:bg-[#e6c545] text-black py-3 rounded-xl text-sm font-bold transition shadow-sm mt-auto">Pay Now</button>
-                 </div>
+                                   {/* Upcoming Dues */}
+                  <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col justify-between shadow-sm">
+                     <div className="flex justify-between items-center mb-6">
+                        <h3 className="font-black text-gray-900 dark:text-white text-lg">Upcoming Dues</h3>
+                        <span className="text-xs font-bold text-emerald-500">Good Standing</span>
+                     </div>
+                     <div className="flex items-start gap-4 mb-5">
+                        <div className="w-14 h-14 rounded-2xl bg-emerald-50 dark:bg-emerald-900/10 border border-emerald-100 dark:border-emerald-900/30 text-emerald-500 flex items-center justify-center text-2xl shrink-0">✨</div>
+                        <div>
+                           <div className="text-3xl font-black text-gray-900 dark:text-white leading-none mb-2">
+                             {wallet?.fineOwed ? `₹${wallet.fineOwed}` : '₹0'}
+                           </div>
+                           <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-0.5">
+                             {wallet?.fineOwed ? 'Outstanding Library Fine' : 'No Outstanding Dues'}
+                           </h4>
+                           <p className="text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Central Library - IIT Bhilai</p>
+                           <p className="text-[10px] text-emerald-500 font-bold uppercase tracking-wider">All Free Campus Passes Settled</p>
+                        </div>
+                     </div>
+                     <button onClick={() => setActiveTab('wallet')} className="w-full bg-[#ffdb4d] hover:bg-[#e6c545] text-black py-3 rounded-xl text-sm font-bold transition shadow-sm mt-auto">
+                       {wallet?.fineOwed ? 'Pay Fine' : 'View Wallet Balance'}
+                     </button>
+                  </div>
 
                  {/* My Waitlist */}
                  <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col justify-between shadow-sm">
@@ -729,79 +903,87 @@ export default function StudentDashboardPage() {
                        <h3 className="font-black text-gray-900 dark:text-white text-lg">My Waitlist</h3>
                        <button onClick={() => setActiveTab('waitlists' as any)} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
                     </div>
-                    <div className="flex items-start gap-4 mb-5">
-                       <div className="w-14 h-14 rounded-2xl bg-amber-50 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-900/30 text-amber-500 flex items-center justify-center text-2xl shrink-0">⏳</div>
-                       <div>
-                          <div className="text-xl font-black text-gray-900 dark:text-white leading-tight mb-2">#5 in queue</div>
-                          <h4 className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-0.5">The Study Hub</h4>
-                          <p className="text-xs font-medium text-gray-500 dark:text-gray-400">Vijay Nagar, Indore</p>
-                       </div>
-                    </div>
+                    {myQueueEntry ? (
+                      <div className="flex items-start gap-4 mb-5">
+                         <div className="w-14 h-14 rounded-2xl bg-amber-50 dark:bg-amber-900/10 border border-amber-100 dark:border-amber-900/30 text-amber-500 flex items-center justify-center text-2xl shrink-0">⏳</div>
+                         <div>
+                            <div className="text-xl font-black text-gray-900 dark:text-white leading-tight mb-1">
+                              {myQueueEntry.status === 'OFFERED' ? `Offered Seat ${myQueueEntry.offeredSeatCode || ''}` : `Queue #${myQueueEntry.queuePosition || 1}`}
+                            </div>
+                            <h4 className="text-xs font-bold text-gray-700 dark:text-gray-300 mb-0.5">
+                              {myQueueEntry.status} • {myQueueEntry.requestedDurationMinutes || 60}m ({myQueueEntry.seatPreference || 'ANY'})
+                            </h4>
+                         </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center gap-3 py-6 text-slate-400 text-xs">
+                         <span className="text-xl">✨</span> No active waitlist queues
+                      </div>
+                    )}
                     <p className="text-xs text-gray-500 dark:text-gray-400 font-medium mt-auto">You'll be notified when a seat is available.</p>
                  </div>
               </div>
 
               {/* LIBRARIES ROW */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                 {/* My Libraries (for your exams) */}
+                 {/* My Institution Study Hub */}
                  <div className="lg:col-span-2 space-y-5">
                     <div className="flex justify-between items-center">
-                       <h2 className="text-xl font-bold text-gray-900 dark:text-white">My Libraries (for your exams)</h2>
-                       <button onClick={() => navigate('/search')} className="text-xs font-bold text-[#d4af37] hover:underline">View All &rarr;</button>
+                       <h2 className="text-xl font-bold text-gray-900 dark:text-white">My Institution Library</h2>
+                       <button onClick={() => navigate('/library/09e84007-a7c0-4a32-adc9-08fb71de126f')} className="text-xs font-bold text-[#d4af37] hover:underline">Open Blueprint &rarr;</button>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
-                       {[
-                         {name: 'Pragati Study Point', img: '1507842217343-583bb7270b66', loc: 'Talwandi, Kota', tags: ['JEE', 'NEET'], rating: '4.8'},
-                         {name: 'The Study Hub', img: '1497633762265-9d179a990aa6', loc: 'Vijay Nagar, Indore', tags: ['JEE'], rating: '4.7'},
-                         {name: 'Scholars Point', img: '1512820790803-83ca734da794', loc: 'Rajwada, Indore', tags: ['JEE'], rating: '4.5'},
-                       ].map((lib, i) => (
-                         <div key={i} className="bg-white dark:bg-[#111] rounded-2xl border border-gray-200 dark:border-[#333] overflow-hidden group cursor-pointer hover:border-[#ffdb4d] transition shadow-sm flex flex-col">
-                           <div className="h-32 relative overflow-hidden">
-                             <img src={`https://images.unsplash.com/photo-${lib.img}?q=80&w=400&auto=format&fit=crop`} alt={lib.name} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
-                             <button className="absolute top-3 right-3 w-8 h-8 rounded-full bg-black/50 backdrop-blur-md flex items-center justify-center text-white hover:text-rose-500 transition"><svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M3.172 5.172a4 4 0 015.656 0L10 6.343l1.172-1.171a4 4 0 115.656 5.656L10 17.657l-6.828-6.829a4 4 0 010-5.656z" clipRule="evenodd" /></svg></button>
-                           </div>
-                           <div className="p-4 flex-1 flex flex-col">
-                             <h3 className="font-bold text-gray-900 dark:text-white text-base truncate mb-1">{lib.name}</h3>
-                             <p className="text-[11px] text-gray-500 dark:text-gray-400 truncate mb-3">📍 {lib.loc}</p>
-                             <div className="flex items-center gap-2 mb-3 flex-wrap">
-                                {lib.tags.map(t => <span key={t} className="px-2 py-0.5 bg-gray-100 dark:bg-[#1a1a1a] text-gray-600 dark:text-gray-300 rounded text-[10px] font-bold border border-gray-200 dark:border-[#333]">{t}</span>)}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                       <div onClick={() => navigate('/library/09e84007-a7c0-4a32-adc9-08fb71de126f')} className="bg-white dark:bg-[#111] rounded-2xl border-2 border-[#d4af37]/40 dark:border-[#d4af37]/30 p-5 group cursor-pointer hover:border-[#ffdb4d] transition shadow-md flex flex-col justify-between">
+                          <div>
+                             <div className="flex items-center justify-between mb-3">
+                                <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                                   100% Free Campus Pass
+                                </span>
+                                <span className="text-xs font-bold text-amber-500 font-mono">70 Seats</span>
                              </div>
-                             <div className="flex justify-between items-center text-[10px] font-bold mt-auto pt-4 border-t border-gray-100 dark:border-[#222]">
-                                <span className="text-emerald-500 flex items-center gap-1.5"><span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span> Open</span>
-                                <span className="text-gray-500 dark:text-gray-400">8 AM - 10 PM</span>
+                             <h3 className="font-extrabold text-gray-900 dark:text-white text-lg group-hover:text-[#d4af37] transition">Central Library - IIT Bhilai</h3>
+                             <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">📍 Kutelabhatha, Bhilai • Permanent Campus</p>
+                             <div className="flex items-center gap-2 mt-3 flex-wrap">
+                                <span className="px-2 py-0.5 bg-gray-100 dark:bg-[#1a1a1a] text-gray-600 dark:text-gray-300 rounded text-[10px] font-bold border border-gray-200 dark:border-[#333]">Central AC</span>
+                                <span className="px-2 py-0.5 bg-gray-100 dark:bg-[#1a1a1a] text-gray-600 dark:text-gray-300 rounded text-[10px] font-bold border border-gray-200 dark:border-[#333]">Luxury Sofas</span>
+                                <span className="px-2 py-0.5 bg-gray-100 dark:bg-[#1a1a1a] text-gray-600 dark:text-gray-300 rounded text-[10px] font-bold border border-gray-200 dark:border-[#333]">Campus Wi-Fi</span>
                              </div>
-                           </div>
-                         </div>
-                       ))}
+                          </div>
+                          <div className="mt-5 pt-4 border-t border-gray-100 dark:border-[#222] flex justify-between items-center">
+                             <span className="text-emerald-500 text-xs font-bold flex items-center gap-1.5"><span className="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span> 4 Shifts Active</span>
+                             <span className="text-xs font-extrabold text-[#d4af37] group-hover:translate-x-1 transition-transform">Book a Seat &rarr;</span>
+                          </div>
+                       </div>
+                       <div onClick={() => navigate('/search')} className="bg-white dark:bg-[#111] rounded-2xl border border-dashed border-gray-300 dark:border-[#333] p-5 group cursor-pointer hover:border-[#ffdb4d] transition shadow-sm flex flex-col items-center justify-center text-center">
+                          <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center text-2xl mb-3">🔍</div>
+                          <h4 className="font-bold text-gray-900 dark:text-white text-sm mb-1">Explore More Libraries</h4>
+                          <p className="text-xs text-gray-500 dark:text-gray-400 max-w-[220px]">Browse public reading rooms & partner libraries</p>
+                          <button className="mt-4 px-4 py-2 rounded-xl bg-slate-100 dark:bg-[#222] text-xs font-bold text-gray-800 dark:text-gray-200 group-hover:bg-[#ffdb4d] group-hover:text-black transition">Open Search Explorer &rarr;</button>
+                       </div>
                     </div>
                  </div>
 
-                 {/* Best Female-Safe Libraries */}
+                 {/* Campus Infrastructure Card */}
                  <div className="bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-[#333] rounded-3xl p-6 flex flex-col relative overflow-hidden shadow-sm mt-10 lg:mt-0">
                     <div className="flex justify-between items-center mb-6 relative z-10">
                        <h3 className="font-bold text-gray-900 dark:text-white flex items-center gap-2">
-                         <span className="w-7 h-7 rounded-lg bg-black text-[#ffdb4d] flex items-center justify-center text-sm shadow-sm">🛡️</span>
-                         Best Female-Safe Libraries
+                         <span className="w-7 h-7 rounded-lg bg-black text-[#ffdb4d] flex items-center justify-center text-sm shadow-sm">🏛️</span>
+                         Campus Study Infrastructure
                        </h3>
-                       <button className="text-gray-400 hover:text-gray-900 dark:hover:text-white transition"><svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg></button>
                     </div>
-                    <div className="space-y-5 relative z-10 flex-1">
-                       {[
-                         {name: 'The Study Hub', loc: 'Vijay Nagar, Indore', rating: '4.8'},
-                         {name: 'Knowledge Nest', loc: 'LIG Square, Indore', rating: '4.7'},
-                         {name: 'Scholars Point', loc: 'Rajwada, Indore', rating: '4.5'},
-                       ].map((lib, i) => (
-                         <div key={i} className="flex items-center gap-4 group cursor-pointer p-2 -mx-2 hover:bg-black/5 dark:hover:bg-white/5 rounded-xl transition">
-                            <div className="w-7 h-7 rounded-full bg-white dark:bg-black border border-[#ffe699] dark:border-[#4d3d00] flex items-center justify-center text-xs font-black text-gray-900 dark:text-[#ffdb4d] shadow-sm">{i+1}</div>
-                            <div className="flex-1 min-w-0">
-                               <h4 className="font-bold text-sm text-gray-900 dark:text-white truncate group-hover:text-[#d4af37] transition mb-0.5">{lib.name}</h4>
-                               <p className="text-[11px] font-medium text-gray-500 dark:text-gray-400 truncate">{lib.loc}</p>
-                            </div>
-                            <div className="text-xs font-bold text-gray-900 dark:text-white flex items-center gap-1">
-                               <span className="text-[#ffdb4d]">★</span> {lib.rating}
-                            </div>
-                         </div>
-                       ))}
+                    <div className="space-y-4 relative z-10 flex-1 text-xs">
+                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-black/40 border border-slate-100 dark:border-white/5">
+                          <div className="font-extrabold text-gray-900 dark:text-white mb-0.5">Round Hall Blueprint Active</div>
+                          <div className="text-slate-500 dark:text-slate-400">71 interactive spots: curved arc sofas, collaborative tables & silent pods.</div>
+                       </div>
+                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-black/40 border border-slate-100 dark:border-white/5">
+                          <div className="font-extrabold text-gray-900 dark:text-white mb-0.5">3-Day Prior Booking Window</div>
+                          <div className="text-slate-500 dark:text-slate-400">Fair-share scheduling prevents long-term hoarding.</div>
+                       </div>
+                       <div className="p-3 rounded-xl bg-slate-50 dark:bg-black/40 border border-slate-100 dark:border-white/5">
+                          <div className="font-extrabold text-gray-900 dark:text-white mb-0.5">Late Night Shift Unlocked</div>
+                          <div className="text-slate-500 dark:text-slate-400">12:00 AM – 06:00 AM nocturnal study shift available.</div>
+                       </div>
                     </div>
                  </div>
               </div>
@@ -928,74 +1110,231 @@ export default function StudentDashboardPage() {
               </div>
 
               <div className="flex overflow-x-auto hide-scrollbar gap-2 mb-8 bg-gray-100 dark:bg-transparent dark:border dark:border-white/10 p-1.5 rounded-2xl max-w-2xl mx-auto">
-                {['Upcoming', 'Now', 'Past', 'Cancelled'].map((tab) => (
-                  <button key={tab} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition flex-1 flex items-center justify-center gap-2 ${tab === 'Upcoming' ? 'bg-[#ffdb4d] text-black shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-white/5'}`}>
+                {(['Upcoming', 'Now', 'Past', 'Cancelled'] as const).map((tab) => {
+                  const count = tab === 'Upcoming'
+                    ? upcomingBookings.length
+                    : tab === 'Now'
+                    ? nowBookings.length
+                    : tab === 'Past'
+                    ? pastBookings.length
+                    : cancelledBookings.length;
+                  return (
+                  <button
+                    key={tab}
+                    onClick={() => setBookingSubTab(tab)}
+                    className={`px-6 py-2.5 rounded-xl text-sm font-bold transition flex-1 flex items-center justify-center gap-2 cursor-pointer ${bookingSubTab === tab ? 'bg-[#ffdb4d] text-black shadow-sm' : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-200 dark:hover:bg-white/5'}`}
+                  >
                     {tab === 'Upcoming' && <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" /></svg>}
                     {tab === 'Now' && <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>}
                     {tab === 'Past' && <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>}
                     {tab === 'Cancelled' && <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>}
-                    {tab}
+                    <span>{tab}</span>
+                    <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-black ${bookingSubTab === tab ? 'bg-black/15 text-black' : 'bg-black/5 dark:bg-white/10 text-gray-500 dark:text-gray-400'}`}>
+                      {count}
+                    </span>
                   </button>
-                ))}
+                  );
+                })}
               </div>
 
-              {bookings.length === -1 ? (
-                <div className="border border-dashed border-gray-300 dark:border-[#444] rounded-3xl p-16 text-center max-w-4xl mx-auto">
-                   <div className="relative inline-block mb-6">
-                     <div className="w-24 h-24 bg-gray-100 dark:bg-[#1a1a1a] rounded-2xl border border-gray-200 dark:border-white/10 flex items-center justify-center text-4xl shadow-inner">
-                       📅
-                     </div>
-                     <div className="absolute -bottom-3 -right-3 bg-[#ffdb4d] text-black w-10 h-10 rounded-full flex items-center justify-center text-lg shadow-lg border-2 border-white dark:border-[#0a0a0a]">
-                       🎟️
-                     </div>
-                   </div>
-                   <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">No upcoming bookings</h2>
-                   <p className="text-gray-500 dark:text-gray-400 mb-8">Find a library and book a seat to get started.</p>
-                   <button onClick={() => navigate('/search')} className="bg-[#ffdb4d] hover:bg-[#e6c545] text-black font-bold rounded-xl px-8 py-3 transition shadow-sm inline-flex items-center gap-2">
-                     <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                     Book Another Seat
-                   </button>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-6 max-w-4xl mx-auto">
-                  <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 shadow-sm flex flex-col md:flex-row gap-6">
-                    <div className="w-full md:w-32 h-32 bg-gray-100 dark:bg-black rounded-2xl border border-gray-200 dark:border-[#333] flex items-center justify-center overflow-hidden shrink-0">
-                       <img src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=BOOKING_12345&color=${resolvedTheme === 'dark' ? 'ffffff' : '000000'}&bgcolor=${resolvedTheme === 'dark' ? '000000' : 'ffffff'}`} alt="QR Code" className="w-24 h-24" />
+              {(() => {
+                const filteredList = bookingSubTab === 'Upcoming'
+                  ? upcomingBookings
+                  : bookingSubTab === 'Now'
+                  ? nowBookings
+                  : bookingSubTab === 'Past'
+                  ? pastBookings
+                  : cancelledBookings;
+
+                if (filteredList.length === 0) {
+                  return (
+                    <div className="border border-dashed border-gray-300 dark:border-[#444] rounded-3xl p-16 text-center max-w-4xl mx-auto">
+                       <div className="relative inline-block mb-6">
+                         <div className="w-24 h-24 bg-gray-100 dark:bg-[#1a1a1a] rounded-2xl border border-gray-200 dark:border-white/10 flex items-center justify-center text-4xl shadow-inner">
+                           📅
+                         </div>
+                         <div className="absolute -bottom-3 -right-3 bg-[#ffdb4d] text-black w-10 h-10 rounded-full flex items-center justify-center text-lg shadow-lg border-2 border-white dark:border-[#0a0a0a]">
+                           🎟️
+                         </div>
+                       </div>
+                       <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">No {bookingSubTab.toLowerCase()} bookings</h2>
+                       <p className="text-gray-500 dark:text-gray-400 mb-8">Find a library and book a seat to get started.</p>
+                       <button onClick={() => navigate('/search')} className="bg-[#ffdb4d] hover:bg-[#e6c545] text-black font-bold rounded-xl px-8 py-3 transition shadow-sm inline-flex items-center gap-2 cursor-pointer">
+                         <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                         Book Another Seat
+                       </button>
                     </div>
-                    <div className="flex-1">
-                      <div className="flex justify-between items-start mb-2">
-                        <div>
-                          <div className="inline-block px-2.5 py-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm">ACTIVE NOW</div>
-                          <h3 className="text-2xl font-black text-gray-900 dark:text-white">Seat 9 <span className="text-gray-400 text-lg">· Pragati Study Point</span></h3>
+                  );
+                }
+
+                return (
+                  <div className="grid grid-cols-1 gap-6 max-w-4xl mx-auto">
+                    {filteredList.map((activeB) => {
+                      const seatName = activeB?.seat_code || 'Seat';
+                      const libName = activeB?.library_name || 'Central Library - IIT Bhilai';
+                      const isAway = Boolean(activeB?.is_temporarily_out);
+                      const isCheckedIn = activeB?.status === 'IN_USE' || Boolean(activeB?.checked_in_at);
+                      const bookingId = activeB.id;
+                      const startMs = activeB?.valid_from ? new Date(activeB.valid_from).getTime() : nowTick;
+                      const endMs = activeB?.valid_until ? new Date(activeB.valid_until).getTime() : nowTick;
+                      const isBeforeArrival = nowTick < startMs;
+                      const isPast = bookingSubTab === 'Past' || activeB?.status === 'COMPLETED' || endMs < nowTick;
+                      const isCancelled = bookingSubTab === 'Cancelled' || activeB?.status === 'CANCELLED';
+
+                      const timeSpentMins = activeB?.checked_in_at
+                        ? Math.max(0, Math.floor((Math.min(nowTick, endMs) - new Date(activeB.checked_in_at).getTime()) / 60000))
+                        : 0;
+                      const timeSpentFormatted = `${Math.floor(timeSpentMins / 60)}h ${timeSpentMins % 60}m`;
+
+                      const timerLabel = isCancelled
+                        ? 'STATUS'
+                        : isPast
+                        ? 'COMPLETED'
+                        : isBeforeArrival
+                        ? 'STARTS IN'
+                        : 'TIME LEFT';
+                      const timerValue = isCancelled
+                        ? 'CANCELLED'
+                        : isPast
+                        ? `${Math.max(1, Math.round((endMs - startMs) / 3600000))}h`
+                        : isBeforeArrival
+                        ? formatCountdown(startMs - nowTick)
+                        : formatCountdown(endMs - nowTick);
+
+                      return (
+                        <div key={bookingId} className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-6 shadow-sm flex flex-col md:flex-row gap-6">
+                          <div className="w-full md:w-32 h-32 bg-gray-100 dark:bg-black rounded-2xl border border-gray-200 dark:border-[#333] flex items-center justify-center overflow-hidden shrink-0">
+                             <img src={`https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(activeB?.qr_payload_hash || 'BOOKING_' + bookingId)}&color=${resolvedTheme === 'dark' ? 'ffffff' : '000000'}&bgcolor=${resolvedTheme === 'dark' ? '000000' : 'ffffff'}`} alt="QR Code" className="w-24 h-24" />
+                          </div>
+                          <div className="flex-1">
+                            <div className="flex justify-between items-start mb-2 gap-3">
+                              <div>
+                                {isCancelled ? (
+                                  <div className="inline-block px-2.5 py-1 bg-rose-100 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm">
+                                    CANCELLED
+                                  </div>
+                                ) : isPast ? (
+                                  <div className="inline-block px-2.5 py-1 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm">
+                                    PAST SESSION
+                                  </div>
+                                ) : isAway ? (
+                                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-400 text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm animate-pulse">
+                                    <span>⚠️</span> TEMPORARILY AWAY ({activeB?.stepped_out_reason?.replace('_', ' ') || 'BREAK'})
+                                  </div>
+                                ) : isCheckedIn ? (
+                                  <div className="inline-block px-2.5 py-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm">
+                                    IN USE (CHECKED IN)
+                                  </div>
+                                ) : isBeforeArrival ? (
+                                  <div className="inline-block px-2.5 py-1 bg-amber-100 dark:bg-amber-900/30 text-amber-700 dark:text-amber-300 text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm">
+                                    UPCOMING · AWAITING ARRIVAL
+                                  </div>
+                                ) : (
+                                  <div className="inline-block px-2.5 py-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 text-[9px] font-black uppercase tracking-widest rounded-md mb-2 shadow-sm">
+                                    READY FOR CHECK-IN
+                                  </div>
+                                )}
+                                <h3 className="text-2xl font-black text-gray-900 dark:text-white">
+                                  {seatName} <span className="text-gray-400 text-lg">· {libName}</span>
+                                </h3>
+                                <p className="text-xs font-mono text-gray-500 mt-0.5">
+                                  Ref: <span className="font-bold text-gray-700 dark:text-gray-300">{activeB.booking_reference}</span>
+                                </p>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <p className="text-[10px] font-bold text-gray-500 uppercase tracking-widest mb-0.5">Time Spent</p>
+                                <p className="text-sm font-bold text-gray-700 dark:text-gray-300 mb-1">⏱️ {timeSpentFormatted}</p>
+                                <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-0.5">{timerLabel}</p>
+                                <p className="text-xl font-black text-[#d4af37]">{timerValue}</p>
+                              </div>
+                            </div>
+
+                            {isAway && (
+                              <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-xl p-3 mb-4 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between">
+                                <span>Stepped out for: <strong>{activeB?.stepped_out_reason?.replace('_', ' ')}</strong>. Please return within 45 minutes to prevent seat cancellation.</span>
+                                <button onClick={() => handleReturnBack(bookingId)} className="bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 rounded-lg text-xs font-bold shadow-sm transition cursor-pointer">
+                                  I'm Back
+                                </button>
+                              </div>
+                            )}
+
+                            <p className="text-sm text-gray-600 dark:text-gray-300 font-semibold mb-4">
+                              📅 {activeB?.valid_from ? formatSmartDateLabel(activeB.valid_from) : 'Today'},{' '}
+                              {activeB?.valid_from ? formatTime(activeB.valid_from) : '08:00 AM'} – {activeB?.valid_until ? formatTime(activeB.valid_until) : '10:00 PM'}
+                              {activeB?.reduced_by_minutes ? <span className="text-sky-500 text-xs ml-2 font-bold">(Shortened by {activeB.reduced_by_minutes}m)</span> : null}
+                            </p>
+
+                            <div className="flex flex-wrap gap-2.5">
+                              {/* In-session options are strictly gated until entry check-in */}
+                              {!isPast && !isCancelled && !isCheckedIn ? (
+                                <div className="w-full bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 text-xs text-amber-700 dark:text-amber-300 font-semibold flex flex-wrap items-center justify-between gap-2">
+                                  <span>
+                                    {isBeforeArrival
+                                      ? `🔒 Check-in opens at ${formatSmartDateLabel(activeB.valid_from)} ${formatTime(activeB.valid_from)}. Entry controls (Step Out, Vacate, Reduce Time) unlock only after desk check-in.`
+                                      : `📍 Seat reserved. Entry controls (Step Out, Vacate, Reduce Time) unlock once you scan the desk entry QR.`}
+                                  </span>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <Link
+                                      to={`/booking/${bookingId}/confirmed`}
+                                      className="px-2.5 py-1 rounded bg-[#ffdb4d] text-black text-[10px] font-black uppercase hover:bg-amber-400 transition"
+                                    >
+                                      Open Pass
+                                    </Link>
+                                    <button
+                                      onClick={() => handleCancel(bookingId)}
+                                      disabled={cancellingId === bookingId}
+                                      className="px-2.5 py-1 rounded bg-rose-500/15 border border-rose-500/30 text-rose-600 dark:text-rose-300 text-[10px] font-black uppercase cursor-pointer hover:bg-rose-500/25 disabled:opacity-50"
+                                    >
+                                      {cancellingId === bookingId ? 'Cancelling...' : 'Cancel Booking'}
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : !isPast && !isCancelled && isCheckedIn ? (
+                                <>
+                                  {isAway ? (
+                                    <button onClick={() => handleReturnBack(bookingId)} className="bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+                                      ✅ I'm Back at Seat
+                                    </button>
+                                  ) : (
+                                    <button onClick={() => { setActionBooking(activeB); setShowTempOutModal(true); }} className="bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer">
+                                      🚶 Step Out (Temp)
+                                    </button>
+                                  )}
+
+                                  <button onClick={() => { setActionBooking(activeB); setShowReduceTimeModal(true); }} className="bg-sky-50 dark:bg-sky-950/30 hover:bg-sky-100 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer" title="Shorten your booking if leaving early to free space for others">
+                                    ⏳ Reduce Time
+                                  </button>
+
+                                  <button onClick={() => { setActionBooking(activeB); handleOpenTopup(activeB); }} className="bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-[#333] hover:border-gray-300 dark:hover:border-[#555] text-gray-700 dark:text-gray-300 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition cursor-pointer">
+                                    ⚡ Extend Stay
+                                  </button>
+
+                                  <button onClick={() => handleVacateSelf(bookingId)} className="bg-rose-50 dark:bg-rose-900/10 border border-rose-100 dark:border-rose-900/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/30 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition ml-auto cursor-pointer">
+                                    Vacate Seat
+                                  </button>
+                                </>
+                              ) : (
+                                <Link
+                                  to={`/booking/${bookingId}/confirmed`}
+                                  className="px-4 py-2 rounded-xl border border-gray-200 dark:border-[#333] text-xs font-bold text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-white/5 transition"
+                                >
+                                  View Pass Details →
+                                </Link>
+                              )}
+                            </div>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <p className="text-xs font-bold text-gray-500 uppercase tracking-widest mb-1">Time Left</p>
-                          <p className="text-xl font-black text-[#d4af37]">02:45</p>
-                        </div>
-                      </div>
-                      <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">Today, 08:00 AM - 10:00 PM</p>
-                      
-                      <div className="flex flex-wrap gap-3">
-                        <button className="bg-[#ffdb4d] hover:bg-[#e6c545] text-black px-6 py-2.5 rounded-xl text-sm font-bold shadow-sm transition">
-                          View Pass
-                        </button>
-                        <button className="bg-white dark:bg-[#1a1a1a] border border-gray-200 dark:border-[#333] hover:border-gray-300 dark:hover:border-[#555] text-gray-700 dark:text-gray-300 px-6 py-2.5 rounded-xl text-sm font-bold shadow-sm transition">
-                          Extend Stay
-                        </button>
-                        <button className="bg-rose-50 dark:bg-rose-900/10 border border-rose-100 dark:border-rose-900/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/30 px-6 py-2.5 rounded-xl text-sm font-bold shadow-sm transition ml-auto">
-                          Vacate Seat
-                        </button>
-                      </div>
+                      );
+                    })}
+
+                    <div className="flex justify-center mt-4">
+                       <button onClick={() => navigate('/search')} className="text-gray-500 hover:text-gray-900 dark:hover:text-white font-bold text-sm underline transition flex items-center gap-2 cursor-pointer">
+                         + Book Another Seat
+                       </button>
                     </div>
                   </div>
-                  
-                  <div className="flex justify-center mt-4">
-                     <button onClick={() => navigate('/search')} className="text-gray-500 hover:text-gray-900 dark:hover:text-white font-bold text-sm underline transition flex items-center gap-2">
-                       + Book Another Seat
-                     </button>
-                  </div>
-                </div>
-              )}
+                );
+              })()}
 
               <div className="mt-8 border border-[#d4af37]/30 bg-[#ffdb4d]/5 rounded-2xl p-4 flex items-center gap-4 max-w-md mx-auto md:mx-0">
                  <img src={profile.avatar_url} alt="Avatar" className="w-12 h-12 rounded-full border-2 border-[#d4af37] bg-white" />
@@ -1031,53 +1370,60 @@ export default function StudentDashboardPage() {
                 ))}
               </div>
 
-              {mockWaitlists.length === 0 ? (
+              {myQueueEntry ? (
+                <div className="max-w-4xl bg-white dark:bg-[#111] border-2 border-[#ffdb4d]/40 rounded-3xl p-6 shadow-sm space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <span className="px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest bg-[#ffdb4d] text-black">
+                        {myQueueEntry.status === 'OFFERED' ? `🎉 Seat Offered: ${myQueueEntry.offeredSeatCode}` : `⏳ Queue Position #${myQueueEntry.queuePosition || 1}`}
+                      </span>
+                      <h3 className="text-xl font-black text-gray-900 dark:text-white mt-2">
+                        Active Library Waiting Queue Entry
+                      </h3>
+                      <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                        Preference: {myQueueEntry.seatPreference || 'ANY'} • Requested Duration: {myQueueEntry.requestedDurationMinutes || 60} mins
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {myQueueEntry.status === 'OFFERED' && (
+                        <button
+                          onClick={async () => {
+                            try {
+                              const { data } = await api.post(`/api/v1/queue/${myQueueEntry.id}/claim`, {});
+                              if (data?.success) {
+                                alert('🎉 Offered seat claimed!');
+                                fetchDashboard();
+                              }
+                            } catch (err: any) {
+                              alert(err?.response?.data?.message || 'Failed to claim seat offer.');
+                            }
+                          }}
+                          className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer"
+                        >
+                          Claim Seat {myQueueEntry.offeredSeatCode} →
+                        </button>
+                      )}
+                      <button
+                        onClick={async () => {
+                          try {
+                            await api.delete(`/api/v1/queue/${myQueueEntry.id}`);
+                            fetchDashboard();
+                          } catch (err: any) {
+                            alert(err?.response?.data?.message || 'Failed to leave queue.');
+                          }
+                        }}
+                        className="px-4 py-2 rounded-xl border border-rose-500/30 text-rose-500 text-xs font-bold hover:bg-rose-500/10 cursor-pointer"
+                      >
+                        Leave Queue
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
                 <div className="border border-dashed border-gray-300 dark:border-[#444] rounded-3xl p-16 text-center max-w-4xl mx-auto">
                    <div className="relative inline-block mb-6 text-6xl">⏳</div>
                    <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">No active waitlists</h2>
                    <p className="text-gray-500 dark:text-gray-400 mb-8">You are not currently in line for any libraries.</p>
-                </div>
-              ) : (
-                <div className="space-y-4 max-w-4xl">
-                  {mockWaitlists.map((wl) => (
-                    <div key={wl.id} className="bg-white dark:bg-transparent border border-gray-200 dark:border-[#333] rounded-3xl p-5 flex flex-col md:flex-row gap-6 hover:border-gray-300 dark:hover:border-[#555] transition">
-                      <div className="w-full md:w-56 h-36 rounded-2xl overflow-hidden shrink-0">
-                        <img src={wl.img} alt={wl.name} className="w-full h-full object-cover transition-transform hover:scale-105 duration-500" />
-                      </div>
-                      <div className="flex-1 flex flex-col justify-between">
-                         <div className="flex justify-between items-start">
-                           <div>
-                             <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-1.5">{wl.name}</h3>
-                             <p className="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-1.5 mb-3">
-                               📍 {wl.location}
-                             </p>
-                             <div className="flex items-center gap-2.5 mb-4 flex-wrap">
-                               {wl.tags.map(t => (
-                                 <span key={t} className="px-2.5 py-1 border border-gray-100 dark:border-[#333] rounded-lg text-[10px] font-bold text-gray-600 dark:text-gray-300 bg-gray-50 dark:bg-transparent">{t}</span>
-                               ))}
-                             </div>
-                           </div>
-                           <div className="bg-[#ffdb4d] text-black px-3 py-1.5 rounded-lg text-xs font-black whitespace-nowrap shadow-sm">
-                             {wl.pos === 5 ? '#5 in queue' : wl.pos === 2 ? '#2 in queue' : '#8 in queue'}
-                           </div>
-                         </div>
-                         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mt-2 pt-4 border-t border-gray-100 dark:border-[#222] gap-4 sm:gap-0">
-                           <span className="text-xs font-semibold text-gray-400 dark:text-gray-500">Added on {wl.date}</span>
-                           <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 w-full sm:w-auto">
-                              <span className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5">⏱️ Estimated wait time: <strong className="text-gray-900 dark:text-white">{wl.est}</strong></span>
-                              <div className="flex items-center gap-2 ml-auto sm:ml-0">
-                                <button className="border-2 border-[#ffdb4d] bg-[#ffdb4d]/10 text-[#d4af37] dark:text-[#ffdb4d] hover:bg-[#ffdb4d] hover:text-black px-4 py-2 rounded-xl text-sm font-bold transition flex items-center gap-2">
-                                  🔔 Notify Me
-                                </button>
-                                <button className="w-10 h-10 rounded-xl border border-gray-200 dark:border-[#333] flex items-center justify-center text-gray-500 hover:bg-gray-100 dark:hover:bg-[#222] transition">
-                                  <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M10 6a2 2 0 110-4 2 2 0 010 4zM10 12a2 2 0 110-4 2 2 0 010 4zM10 18a2 2 0 110-4 2 2 0 010 4z"/></svg>
-                                </button>
-                              </div>
-                           </div>
-                         </div>
-                      </div>
-                    </div>
-                  ))}
                 </div>
               )}
 
@@ -1106,24 +1452,91 @@ export default function StudentDashboardPage() {
           {/* MY LIBRARIES TAB */}
           {activeTab === 'libraries' && (
             <div className="space-y-6">
-              <div className="flex items-center justify-between mb-2">
-                <h2 className="text-xl font-bold text-gray-900">Saved Libraries</h2>
+              {/* SECTION 1: MY INSTITUTION (Case 1: Auto-linked for official institute email) */}
+              <div className="bg-gradient-to-r from-indigo-900 via-blue-900 to-slate-900 rounded-3xl p-6 md:p-8 text-white shadow-xl border border-indigo-700/50">
+                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                  <div>
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="px-3 py-1 bg-indigo-500/30 border border-indigo-400/40 rounded-full text-xs font-semibold uppercase tracking-wider text-indigo-200">
+                        🏫 My Institution
+                      </span>
+                      {myInstitution?.hasInstitution ? (
+                        <span className="px-3 py-1 bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 rounded-full text-xs font-semibold flex items-center gap-1">
+                          ✓ Verified Campus Affiliate
+                        </span>
+                      ) : (
+                        <span className="px-3 py-1 bg-amber-500/20 text-amber-300 border border-amber-400/30 rounded-full text-xs font-semibold">
+                          Personal Email Mode
+                        </span>
+                      )}
+                    </div>
+                    {myInstitution?.hasInstitution ? (
+                      <>
+                        <h2 className="text-2xl md:text-3xl font-extrabold text-white">
+                          {myInstitution.institution.name}
+                        </h2>
+                        <p className="text-slate-300 text-sm mt-1">
+                          Official domain: <span className="font-mono text-indigo-300">@{myInstitution.institution.allowed_email_domain?.replace('@', '')}</span> | {myInstitution.institution.city}, {myInstitution.institution.state}
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                          <span className="px-2.5 py-1 bg-slate-800/80 rounded-lg text-slate-300 border border-slate-700">
+                            Total Desks: {myInstitution.institution.total_seats || 250}
+                          </span>
+                          <span className="px-2.5 py-1 bg-slate-800/80 rounded-lg text-slate-300 border border-slate-700">
+                            Daily Limit: {myInstitution.institution.max_daily_minutes_per_student || 360} mins
+                          </span>
+                          {myInstitution.institution.exam_priority_enabled && (
+                            <span className="px-2.5 py-1 bg-emerald-950/80 text-emerald-300 rounded-lg border border-emerald-700/60 font-semibold">
+                              ⚡ Exam-Priority Queue Active
+                            </span>
+                          )}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <h2 className="text-xl md:text-2xl font-bold text-white">
+                          No Primary Institution Linked
+                        </h2>
+                        <p className="text-slate-300 text-sm mt-1 max-w-xl">
+                          Your account was created with a personal email (<span className="font-mono text-amber-300">{myInstitution?.userEmail || userEmail}</span>). To link directly to your campus institute, register with your official institutional email (e.g. <span className="font-mono">@institute.ac.in</span>).
+                        </p>
+                      </>
+                    )}
+                  </div>
+
+                  {myInstitution?.hasInstitution && (
+                    <button
+                      onClick={() => navigate(`/library/${myInstitution.institution.id}`)}
+                      className="px-6 py-3 bg-[#ffdb4d] hover:bg-[#f0cb3c] text-black font-extrabold rounded-2xl shadow-lg transition-transform hover:scale-105 cursor-pointer whitespace-nowrap self-start md:self-center"
+                    >
+                      Book Campus Desk ➜
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* SECTION 2: MY LIBRARIES (Visited / Booked Libraries for both Case 1 & Case 2) */}
+              <div className="flex items-center justify-between pt-2">
+                <div>
+                  <h2 className="text-xl font-bold text-gray-900 dark:text-white">My Libraries</h2>
+                  <p className="text-xs text-gray-500 dark:text-gray-400">All partner libraries and study centers you have booked or have an active profile with.</p>
+                </div>
               </div>
               
               {loading ? (
                 <div className="py-20 flex justify-center"><div className="w-8 h-8 border-4 border-gray-200 border-t-gray-900 rounded-full animate-spin"></div></div>
-              ) : savedLibraries.length === 0 ? (
-                <div className="bg-white rounded-3xl p-10 text-center border border-gray-100 shadow-sm">
+              ) : myLibraries.length === 0 ? (
+                <div className="bg-white dark:bg-slate-800 rounded-3xl p-10 text-center border border-gray-100 dark:border-slate-700 shadow-sm">
                   <div className="text-5xl mb-4">🏫</div>
-                  <h3 className="text-lg font-bold text-gray-900 mb-2">No Saved Libraries</h3>
-                  <p className="text-sm text-gray-500 mb-6 max-w-sm mx-auto">Libraries you interact with will appear here for quick access.</p>
-                  <button onClick={() => navigate('/search')} className="bg-[#ffdb4d] hover:bg-[#e6c545] text-black font-semibold rounded-xl px-8 py-3 transition shadow-sm">
+                  <h3 className="text-lg font-bold text-gray-900 dark:text-white mb-2">No Visited Libraries Yet</h3>
+                  <p className="text-sm text-gray-500 dark:text-gray-400 mb-6 max-w-sm mx-auto">Libraries where you book seats or passes will appear here for fast re-booking.</p>
+                  <button onClick={() => navigate('/search')} className="bg-[#ffdb4d] hover:bg-[#e6c545] text-black font-semibold rounded-xl px-8 py-3 transition shadow-sm cursor-pointer">
                     Search Libraries
                   </button>
                 </div>
               ) : (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-                  {savedLibraries.map((lib: any) => (
+                  {myLibraries.map((lib: any) => (
                     <div key={lib.library_id} className="bg-white rounded-3xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-shadow">
                       <div className="flex justify-between items-start mb-4">
                         <div className="flex-1">
@@ -1137,8 +1550,8 @@ export default function StudentDashboardPage() {
                       
                       <div className="bg-gray-50 rounded-xl p-3 mb-4 text-sm font-medium text-gray-600 flex justify-between items-center">
                         <span>Associated Profile Status</span>
-                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${lib.is_claimed ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-200 text-gray-700'}`}>
-                          {lib.is_claimed ? '✓ Verified' : 'Pending'}
+                        <span className={`px-2 py-0.5 rounded text-xs font-bold ${lib.has_profile || lib.is_claimed ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-200 text-gray-700'}`}>
+                          {lib.has_profile || lib.is_claimed ? '✓ Verified / Booked' : 'Pending'}
                         </span>
                       </div>
 
@@ -1150,10 +1563,10 @@ export default function StudentDashboardPage() {
                           View Details
                         </button>
                         <button 
-                          onClick={() => { setVisitorLibId(lib.library_id); setShowDashboardVisitorModal(true); }}
+                          onClick={() => navigate(`/library/${lib.library_id}/book`)}
                           className="py-2.5 rounded-xl bg-[#ffdb4d] text-black text-sm font-bold hover:bg-[#e6c545] transition text-center"
                         >
-                          Visitor Pass
+                          Book Desk
                         </button>
                       </div>
                     </div>
@@ -1197,7 +1610,7 @@ export default function StudentDashboardPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-100 dark:divide-[#222]">
-                    {mockPayments.map(pay => (
+                    {mockPayments.map((pay: any) => (
                       <tr key={pay.id} className="hover:bg-gray-50 dark:hover:bg-[#111] transition group">
                         <td className="p-5 text-sm text-gray-600 dark:text-gray-400 font-medium">{pay.date}</td>
                         <td className="p-5 text-sm font-bold text-gray-900 dark:text-white">{pay.desc}</td>
@@ -1711,6 +2124,172 @@ export default function StudentDashboardPage() {
           </div>
         )}
 
+        {/* ── MODAL: TEMPORARY OUT WITH REASON ── */}
+        {showTempOutModal && (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-slate-900 border border-amber-500/30 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 animate-fade-in">
+              <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-amber-500 text-black">
+                    🚶 Temporary Out
+                  </span>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white font-headers mt-1">
+                    Step Out from Your Desk
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setShowTempOutModal(false)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Your seat remains reserved while you step out. Maximum absence allowed is <strong>45 minutes</strong>.
+              </p>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-2">
+                  Select Reason:
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { key: 'LUNCH_BREAK', label: '🍱 Lunch / Meal' },
+                    { key: 'TEA_BREAK', label: '☕ Tea / Coffee' },
+                    { key: 'WASHROOM', label: '🚻 Restroom' },
+                    { key: 'PHONE_CALL', label: '📞 Urgent Call' },
+                    { key: 'DISCUSSION', label: '🗣️ Discussion' },
+                    { key: 'OTHER', label: '🎒 Brief Errand' },
+                  ].map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      onClick={() => setTempOutReason(item.key)}
+                      className={`p-2.5 rounded-xl border text-xs font-bold text-left transition cursor-pointer flex items-center gap-2 ${
+                        tempOutReason === item.key
+                          ? 'border-amber-500 bg-amber-500/10 text-amber-600 dark:text-amber-400 ring-2 ring-amber-500/20'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-1">
+                  Optional Note:
+                </label>
+                <input
+                  type="text"
+                  value={tempOutNotes}
+                  onChange={(e) => setTempOutNotes(e.target.value)}
+                  placeholder="e.g. Back in 20 minutes"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowTempOutModal(false)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={tempOutSubmitting}
+                  onClick={() => {
+                    const activeB = actionBooking || nowBookings[0] || upcomingBookings[0] || bookings[0];
+                    if (activeB) handleTemporaryOut(activeB.id);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-black text-xs font-bold shadow-md shadow-amber-500/20 disabled:opacity-50 cursor-pointer"
+                >
+                  {tempOutSubmitting ? 'Logging...' : 'Confirm Step Out'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ── MODAL: REDUCE TIME ── */}
+        {showReduceTimeModal && (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-slate-900 border border-sky-500/30 rounded-3xl p-6 max-w-md w-full shadow-2xl space-y-4 animate-fade-in">
+              <div className="flex justify-between items-center border-b border-slate-100 dark:border-slate-800 pb-3">
+                <div>
+                  <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest bg-sky-500 text-white">
+                    ⏳ Wants to Reduce Time
+                  </span>
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white font-headers mt-1">
+                    Shorten Booking Duration
+                  </h3>
+                </div>
+                <button
+                  onClick={() => setShowReduceTimeModal(false)}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 text-lg font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Leaving early? Reduce your booking duration to immediately release your seat for students waiting in queue!
+              </p>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-2">
+                  Select Reduction Amount:
+                </label>
+                <div className="grid grid-cols-3 gap-2.5">
+                  {[30, 60, 120].map((mins) => (
+                    <button
+                      key={mins}
+                      type="button"
+                      onClick={() => setReduceMinutes(mins)}
+                      className={`py-3 px-2 rounded-xl border text-xs font-bold transition cursor-pointer text-center ${
+                        reduceMinutes === mins
+                          ? 'border-sky-500 bg-sky-500 text-white shadow-md shadow-sky-500/20'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-sky-400'
+                      }`}
+                    >
+                      -{mins >= 60 ? `${mins / 60} Hour` : `${mins} Mins`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/20 text-[11px] text-sky-700 dark:text-sky-300">
+                💡 Fair Allocation: By freeing your remaining time early, the FIFO seat queue will automatically notify the next student in line.
+              </div>
+
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowReduceTimeModal(false)}
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={reduceSubmitting}
+                  onClick={() => {
+                    const activeB = actionBooking || nowBookings[0] || upcomingBookings[0] || bookings[0];
+                    if (activeB) handleReduceTime(activeB.id);
+                  }}
+                  className="flex-1 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-xs font-bold shadow-md shadow-sky-500/20 disabled:opacity-50 cursor-pointer"
+                >
+                  {reduceSubmitting ? 'Reducing...' : `Confirm -${reduceMinutes}m Reduction`}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ── MODAL: REQUEST VISITOR PASS FROM DASHBOARD ── */}
         {showDashboardVisitorModal && (
           <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -1925,9 +2504,16 @@ function BookingRow({
               </p>
             </div>
           ) : (
-            <p className="text-xs text-slate-400">
-              Valid: {new Date(booking.valid_from).toLocaleDateString()} to {new Date(booking.valid_until).toLocaleString()}
-            </p>
+            <div className="space-y-0.5 pt-0.5">
+              <p className="text-xs text-amber-500 dark:text-amber-400 font-mono font-bold">
+                ⏰ <strong>Slot:</strong> {new Date(booking.valid_from).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – {new Date(booking.valid_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ({new Date(booking.valid_from).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })})
+              </p>
+              {!(booking.status === 'IN_USE' || Boolean(booking.checked_in_at)) && (
+                <span className="inline-block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  📍 Awaiting Check-In (Desk QR / Staff Check-in unlocks actions)
+                </span>
+              )}
+            </div>
           )}
         </div>
 
@@ -1958,7 +2544,7 @@ function BookingRow({
             View Pass
           </Link>
 
-          {!isPast && !isCancelled && (booking.status === 'BOOKED' || booking.status === 'IN_USE') && onTopup && (
+          {!isPast && !isCancelled && (booking.status === 'IN_USE' || Boolean(booking.checked_in_at)) && onTopup && (
             <button
               onClick={() => onTopup(booking)}
               className="px-3 py-1.5 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold transition shadow-sm cursor-pointer flex items-center gap-1"
@@ -1967,7 +2553,7 @@ function BookingRow({
             </button>
           )}
 
-          {!isPast && !isCancelled && onVacateSelf && (booking.status === 'BOOKED' || booking.status === 'IN_USE') && (
+          {!isPast && !isCancelled && onVacateSelf && (booking.status === 'IN_USE' || Boolean(booking.checked_in_at)) && (
             <button
               onClick={() => onVacateSelf(booking.id)}
               disabled={vacatingSelfId === booking.id}
