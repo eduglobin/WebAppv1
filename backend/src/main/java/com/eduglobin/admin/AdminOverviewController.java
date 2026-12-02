@@ -80,8 +80,43 @@ public class AdminOverviewController {
         String sql = """
             SELECT
                 l.id, l.name, l.city, l.approval_status, l.is_published,
-                COUNT(sd.id) FILTER (WHERE sd.current_status IN ('BOOKED', 'IN_USE')) AS occupied_seats,
+                COALESCE(l.library_category, 'PRIVATE') AS library_category,
                 COUNT(sd.id) AS total_seats,
+                COALESCE(
+                    (SELECT COUNT(*) FROM bookings b
+                     WHERE b.library_id = l.id AND b.status = 'IN_USE'), 0
+                ) AS live_in_use,
+                COALESCE(
+                    (SELECT COUNT(*) FROM bookings b
+                     WHERE b.library_id = l.id AND b.status = 'BOOKED'
+                       AND b.valid_from <= NOW() AND b.valid_until > NOW()), 0
+                ) AS live_booked_now,
+                COALESCE(
+                    (SELECT COUNT(*) FROM bookings b
+                     WHERE b.library_id = l.id
+                       AND ((b.status = 'IN_USE') OR (b.status = 'BOOKED' AND b.valid_from <= NOW() AND b.valid_until > NOW()))), 0
+                ) AS occupied_seats,
+                COALESCE(
+                    (SELECT COUNT(*) FROM bookings b
+                     WHERE b.library_id = l.id AND b.status = 'BOOKED' AND b.valid_from > NOW()), 0
+                ) AS upcoming_3d,
+                COALESCE(
+                    (SELECT COUNT(*) FROM bookings b
+                     WHERE b.library_id = l.id AND b.status = 'IN_USE' AND b.valid_until < NOW()), 0
+                ) AS overstay_count,
+                COALESCE(
+                    (SELECT COUNT(*) FROM bookings b
+                     WHERE b.library_id = l.id AND b.status = 'BOOKED' AND b.checked_in_at IS NULL
+                       AND b.valid_from < NOW() - INTERVAL '15 minutes' AND b.valid_until > NOW()), 0
+                ) AS no_show_count,
+                COALESCE(
+                    (SELECT COUNT(*) FROM seat_queue_entries sq
+                     WHERE sq.library_id = l.id AND sq.status IN ('WAITING', 'OFFERED')), 0
+                ) AS waiting_queue_count,
+                COALESCE(
+                    (SELECT COUNT(*) FROM student_library_profiles slp
+                     WHERE slp.library_id = l.id), 0
+                ) AS verified_students_count,
                 COALESCE(
                     (SELECT COUNT(*) FROM complaint_tickets ct
                      WHERE ct.library_id = l.id AND ct.status != 'RESOLVED'), 0
