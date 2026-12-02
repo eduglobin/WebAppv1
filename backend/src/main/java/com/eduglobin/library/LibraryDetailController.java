@@ -7,6 +7,7 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.*;
 import java.util.*;
 
 @RestController
@@ -40,7 +41,7 @@ public class LibraryDetailController {
     }
 
     @GetMapping("/{idOrSlug}")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> getLibraryDetail(@PathVariable String idOrSlug) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getLibraryDetail(@PathVariable("idOrSlug") String idOrSlug) {
         UUID id = resolveLibraryId(idOrSlug);
 
         // Auto-repair any null fields in PostgreSQL for complete library profile metadata
@@ -104,7 +105,7 @@ public class LibraryDetailController {
     }
 
     @GetMapping("/{idOrSlug}/shifts")
-    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getShifts(@PathVariable String idOrSlug) {
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getShifts(@PathVariable("idOrSlug") String idOrSlug) {
         UUID id = resolveLibraryId(idOrSlug);
         List<Map<String, Object>> shifts = fetchOrGenerateShifts(id);
         return ResponseEntity.ok(ApiResponse.success(shifts));
@@ -112,8 +113,11 @@ public class LibraryDetailController {
 
     @GetMapping("/{idOrSlug}/seats")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getSeatsAndLockers(
-            @PathVariable String idOrSlug,
-            @RequestParam(required = false) UUID shiftId) {
+            @PathVariable("idOrSlug") String idOrSlug,
+            @RequestParam(value = "shiftId", required = false) UUID shiftId,
+            @RequestParam(value = "startTime", required = false) Instant startTime,
+            @RequestParam(value = "endTime", required = false) Instant endTime,
+            @RequestParam(value = "date", required = false) String date) {
         
         UUID id = resolveLibraryId(idOrSlug);
         List<Map<String, Object>> shifts = fetchOrGenerateShifts(id);
@@ -121,9 +125,83 @@ public class LibraryDetailController {
             shiftId = (UUID) shifts.get(0).get("id");
         }
 
+        // Derive requested [windowStart, windowEnd] for accurate date + time-slot seat availability
+        ZoneId ist = ZoneId.of("Asia/Kolkata");
+        Instant windowStart = startTime;
+        Instant windowEnd = endTime;
+        if (windowStart != null && windowEnd == null) {
+            windowEnd = windowStart.plus(Duration.ofHours(3));
+        } else if (windowStart == null && shiftId != null) {
+            UUID finalShiftId = shiftId;
+            Map<String, Object> matchedShift = shifts.stream()
+                    .filter(s -> finalShiftId.equals(s.get("id")))
+                    .findFirst()
+                    .orElse(null);
+            if (matchedShift != null) {
+                try {
+                    java.sql.Time st = (java.sql.Time) matchedShift.get("start_time");
+                    java.sql.Time et = (java.sql.Time) matchedShift.get("end_time");
+                    if (st != null && et != null) {
+                        LocalDate targetDate = (date != null && !date.isBlank())
+                                ? LocalDate.parse(date)
+                                : LocalDate.now(ist);
+                        LocalTime startLocal = st.toLocalTime();
+                        LocalTime endLocal = et.toLocalTime();
+                        windowStart = targetDate.atTime(startLocal).atZone(ist).toInstant();
+                        windowEnd = !endLocal.isAfter(startLocal)
+                                ? targetDate.plusDays(1).atTime(endLocal).atZone(ist).toInstant()
+                                : (endLocal.equals(LocalTime.of(23, 59, 59))
+                                    ? targetDate.plusDays(1).atStartOfDay(ist).toInstant()
+                                    : targetDate.atTime(endLocal).atZone(ist).toInstant());
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
+        // Batch-query overlapping seat & locker bookings for the requested window
+        Map<UUID, String> bookedSeatStatuses = new HashMap<>();
+        Map<UUID, String> bookedLockerStatuses = new HashMap<>();
+        if (windowStart != null && windowEnd != null) {
+            String overlapSeatSql = "SELECT seat_id, status FROM bookings " +
+                    "WHERE library_id = :libraryId AND seat_id IS NOT NULL " +
+                    "AND status IN ('BOOKED', 'IN_USE') " +
+                    "AND valid_from < :windowEnd AND valid_until > :windowStart";
+            jdbcTemplate.query(overlapSeatSql,
+                    new MapSqlParameterSource()
+                            .addValue("libraryId", id)
+                            .addValue("windowStart", java.sql.Timestamp.from(windowStart))
+                            .addValue("windowEnd", java.sql.Timestamp.from(windowEnd)),
+                    rs -> {
+                        UUID sId = (UUID) rs.getObject("seat_id");
+                        String st = rs.getString("status");
+                        if (sId != null) {
+                            bookedSeatStatuses.merge(sId, st, (prev, next) -> "IN_USE".equalsIgnoreCase(prev) ? prev : next);
+                        }
+                    });
+
+            String overlapLockerSql = "SELECT locker_id, status FROM bookings " +
+                    "WHERE library_id = :libraryId AND locker_id IS NOT NULL " +
+                    "AND status IN ('BOOKED', 'IN_USE') " +
+                    "AND valid_from < :windowEnd AND valid_until > :windowStart";
+            jdbcTemplate.query(overlapLockerSql,
+                    new MapSqlParameterSource()
+                            .addValue("libraryId", id)
+                            .addValue("windowStart", java.sql.Timestamp.from(windowStart))
+                            .addValue("windowEnd", java.sql.Timestamp.from(windowEnd)),
+                    rs -> {
+                        UUID lId = (UUID) rs.getObject("locker_id");
+                        String st = rs.getString("status");
+                        if (lId != null) {
+                            bookedLockerStatuses.merge(lId, st, (prev, next) -> "IN_USE".equalsIgnoreCase(prev) ? prev : next);
+                        }
+                    });
+        }
+
+        boolean isImmediateWindow = windowStart == null || !windowStart.isAfter(Instant.now().plus(Duration.ofMinutes(30)));
+
         // 1. Fetch all seats (or auto-create layout if library has zero seats yet)
-        String seatSql = "SELECT id, seat_code, row_idx, col_idx, is_girls_only, is_sofa, COALESCE(is_free, FALSE) as is_free, has_power_socket, dist_to_ac_m, dist_to_door_m, current_status, COALESCE(seat_type, 'DESK') as seat_type, custom_type_name, custom_type_icon " +
-                "FROM seat_desks WHERE library_id = :libraryId ORDER BY row_idx, col_idx";
+        String seatSql = "SELECT id, seat_code, row_idx, col_idx, is_girls_only, is_sofa, COALESCE(is_free, FALSE) as is_free, has_power_socket, dist_to_ac_m, dist_to_door_m, current_status, COALESCE(seat_type, 'DESK') as seat_type, custom_type_name, custom_type_icon, pos_x, pos_y, rotation_deg, capacity, layout_object_id " +
+                "FROM seat_desks WHERE library_id = :libraryId ORDER BY COALESCE(row_idx, 999), COALESCE(col_idx, 999), seat_code";
         List<Map<String, Object>> seats = jdbcTemplate.queryForList(seatSql, new MapSqlParameterSource("libraryId", id));
 
         if (seats.isEmpty()) {
@@ -134,7 +212,20 @@ public class LibraryDetailController {
         for (Map<String, Object> seat : seats) {
             UUID seatId = (UUID) seat.get("id");
             String baseStatus = (String) seat.get("current_status");
-            String resolvedStatus = resolveResourceStatus("SEAT", seatId, shiftId, baseStatus);
+            String resolvedStatus;
+            if (windowStart != null && windowEnd != null) {
+                if ("MAINTENANCE".equalsIgnoreCase(baseStatus) || "RESERVED_MONTHLY".equalsIgnoreCase(baseStatus)) {
+                    resolvedStatus = baseStatus;
+                } else if (bookedSeatStatuses.containsKey(seatId)) {
+                    resolvedStatus = bookedSeatStatuses.get(seatId);
+                } else if (isImmediateWindow && resourceLockService.isLocked("SEAT", seatId)) {
+                    resolvedStatus = "LOCKED";
+                } else {
+                    resolvedStatus = "AVAILABLE";
+                }
+            } else {
+                resolvedStatus = resolveResourceStatus("SEAT", seatId, shiftId, baseStatus);
+            }
 
             Map<String, Object> resolvedSeat = new HashMap<>(seat);
             resolvedSeat.put("status", resolvedStatus); // override status for UI
@@ -150,7 +241,20 @@ public class LibraryDetailController {
         for (Map<String, Object> locker : lockers) {
             UUID lockerId = (UUID) locker.get("id");
             String baseStatus = (String) locker.get("current_status");
-            String resolvedStatus = resolveResourceStatus("LOCKER", lockerId, shiftId, baseStatus);
+            String resolvedStatus;
+            if (windowStart != null && windowEnd != null) {
+                if ("MAINTENANCE".equalsIgnoreCase(baseStatus)) {
+                    resolvedStatus = baseStatus;
+                } else if (bookedLockerStatuses.containsKey(lockerId)) {
+                    resolvedStatus = bookedLockerStatuses.get(lockerId);
+                } else if (isImmediateWindow && resourceLockService.isLocked("LOCKER", lockerId)) {
+                    resolvedStatus = "LOCKED";
+                } else {
+                    resolvedStatus = "AVAILABLE";
+                }
+            } else {
+                resolvedStatus = resolveResourceStatus("LOCKER", lockerId, shiftId, baseStatus);
+            }
 
             Map<String, Object> resolvedLocker = new HashMap<>(locker);
             resolvedLocker.put("status", resolvedStatus);
@@ -170,10 +274,21 @@ public class LibraryDetailController {
         Map<String, Object> lib = new LinkedHashMap<>(rawLib);
         lib.put("shifts", shifts);
 
+        // 4. Fetch layout objects (walls, gates, curved sofas, round pods, table groups)
+        List<Map<String, Object>> layoutObjects = new ArrayList<>();
+        try {
+            String layoutSql = "SELECT id, object_type, zone_code, x, y, width, height, rotation_deg, shape_params::text as shape_params " +
+                    "FROM layout_objects WHERE library_id = :libraryId ORDER BY object_type";
+            layoutObjects = jdbcTemplate.queryForList(layoutSql, new MapSqlParameterSource("libraryId", id));
+        } catch (Exception ex) {
+            System.err.println("Notice: layout_objects query fallback: " + ex.getMessage());
+        }
+
         Map<String, Object> response = new HashMap<>();
         response.put("library", lib);
         response.put("seats", resolvedSeats);
         response.put("lockers", resolvedLockers);
+        response.put("layoutObjects", layoutObjects);
 
         return ResponseEntity.ok(ApiResponse.success(response));
     }

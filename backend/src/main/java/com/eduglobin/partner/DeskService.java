@@ -238,7 +238,7 @@ public class DeskService {
         }
 
         // Check if student has an existing active booking for this seat
-        String existingBookingSql = "SELECT id, status, booking_reference FROM bookings " +
+        String existingBookingSql = "SELECT id, status, booking_reference, valid_from, valid_until FROM bookings " +
                 "WHERE library_id = :libId AND student_id = :studentId AND seat_id = :seatId " +
                 "AND status IN ('BOOKED', 'LOCKED') ORDER BY created_at DESC LIMIT 1";
 
@@ -256,6 +256,18 @@ public class DeskService {
         String bookingRef;
 
         if (!existing.isEmpty()) {
+            Timestamp validFromTs = (Timestamp) existing.get(0).get("valid_from");
+            Timestamp validUntilTs = (Timestamp) existing.get(0).get("valid_until");
+            if (validFromTs != null && now.isBefore(validFromTs.toInstant())) {
+                String formattedArrival = java.time.format.DateTimeFormatter.ofPattern("dd MMM, hh:mm a")
+                        .withZone(java.time.ZoneId.of("Asia/Kolkata"))
+                        .format(validFromTs.toInstant());
+                throw new EduGlobinException("Check-in cannot be done before scheduled arrival time (" + formattedArrival + ").");
+            }
+            if (validUntilTs != null && now.isAfter(validUntilTs.toInstant())) {
+                throw new EduGlobinException("This booking has already expired and cannot be checked in.");
+            }
+
             bookingId = (UUID) existing.get(0).get("id");
             bookingRef = (String) existing.get(0).get("booking_reference");
             jdbcTemplate.update(

@@ -136,7 +136,7 @@ public class LockerService {
         String confirmationMethod = (bookingReference != null && !bookingReference.isBlank()) ? "MANUAL_ID" : "QR_SCAN";
 
         // Query booking
-        String bookingSql = "SELECT id, booking_reference, seat_id, locker_id, status FROM bookings " +
+        String bookingSql = "SELECT id, booking_reference, seat_id, locker_id, status, valid_from, valid_until FROM bookings " +
                 "WHERE booking_reference = :val OR qr_payload_hash = :val LIMIT 1";
         
         List<Map<String, Object>> bookings = jdbcTemplate.queryForList(bookingSql, new MapSqlParameterSource("val", queryVal));
@@ -150,6 +150,9 @@ public class LockerService {
         String currentStatus = (String) booking.get("status");
         UUID seatId = (UUID) booking.get("seat_id");
         UUID lockerId = (UUID) booking.get("locker_id");
+        Timestamp validFromTs = (Timestamp) booking.get("valid_from");
+        Timestamp validUntilTs = (Timestamp) booking.get("valid_until");
+        Instant now = Instant.now();
 
         if ("IN_USE".equals(currentStatus)) {
             writeScanLog(bookingId, staffOrOwnerId, "ALREADY_USED", confirmationMethod);
@@ -158,6 +161,16 @@ public class LockerService {
         if ("CANCELLED".equals(currentStatus) || "EXPIRED".equals(currentStatus)) {
             writeScanLog(bookingId, staffOrOwnerId, "EXPIRED", confirmationMethod);
             throw new EduGlobinException("Booking status is " + currentStatus + " and cannot be checked in.");
+        }
+        if (validFromTs != null && now.isBefore(validFromTs.toInstant())) {
+            String formattedArrival = java.time.format.DateTimeFormatter.ofPattern("dd MMM, hh:mm a")
+                    .withZone(java.time.ZoneId.of("Asia/Kolkata"))
+                    .format(validFromTs.toInstant());
+            throw new EduGlobinException("Check-in cannot be done before scheduled arrival time (" + formattedArrival + ").");
+        }
+        if (validUntilTs != null && now.isAfter(validUntilTs.toInstant())) {
+            writeScanLog(bookingId, staffOrOwnerId, "EXPIRED", confirmationMethod);
+            throw new EduGlobinException("Booking pass has expired.");
         }
 
         // Transition Booking status

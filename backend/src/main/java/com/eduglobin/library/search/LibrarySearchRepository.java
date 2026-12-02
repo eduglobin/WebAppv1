@@ -36,18 +36,22 @@ public class LibrarySearchRepository {
         }
 
         sql.append("FROM libraries l ");
-        sql.append("WHERE (l.is_published = TRUE OR l.approval_status IN ('APPROVED', 'PENDING_APPROVAL', 'DRAFT') OR l.approval_status IS NULL) ");
+        sql.append("WHERE l.approval_status = 'APPROVED' AND l.is_published = TRUE ");
 
         // Name / Semantic Keyword Query search across Name, Locality, City, Address
         if (criteria.getQuery() != null && !criteria.getQuery().isBlank()) {
-            String q = criteria.getQuery().trim().toLowerCase();
-            sql.append("AND (");
-            sql.append("  LOWER(l.name) LIKE :queryPattern OR ");
-            sql.append("  LOWER(l.locality) LIKE :queryPattern OR ");
-            sql.append("  LOWER(l.city) LIKE :queryPattern OR ");
-            sql.append("  LOWER(COALESCE(l.address, '')) LIKE :queryPattern ");
-            sql.append(") ");
-            params.addValue("queryPattern", "%" + q + "%");
+            String q = criteria.getQuery().trim().toLowerCase().replace("iiit", "iit");
+            String[] tokens = q.split("\\s+");
+            for (int i = 0; i < tokens.length; i++) {
+                String paramName = "token_" + i;
+                sql.append("AND (");
+                sql.append("  LOWER(l.name) LIKE :").append(paramName).append(" OR ");
+                sql.append("  LOWER(l.locality) LIKE :").append(paramName).append(" OR ");
+                sql.append("  LOWER(l.city) LIKE :").append(paramName).append(" OR ");
+                sql.append("  LOWER(COALESCE(l.address, '')) LIKE :").append(paramName);
+                sql.append(") ");
+                params.addValue(paramName, "%" + tokens[i] + "%");
+            }
         }
 
         if (criteria.getLat() != null && criteria.getLng() != null && criteria.getRadiusKm() != null) {

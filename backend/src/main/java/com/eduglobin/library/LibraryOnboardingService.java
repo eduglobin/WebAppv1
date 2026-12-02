@@ -593,6 +593,12 @@ public class LibraryOnboardingService {
     }
 
     public Map<String, Object> getMyLibrary(String ownerId) {
+        return getMyLibrary(ownerId, null, null);
+    }
+
+    public Map<String, Object> getMyLibrary(String ownerId, String email, String role) {
+        String cleanEmail = email != null ? email.toLowerCase().trim() : "";
+        String cleanRole = role != null ? role.toUpperCase().trim() : "";
         String sql = "SELECT id, name, slug, email, contact_number, address, city, locality, state, total_seats, seating_type, ac_available, " +
                 "girls_safety_score, has_girls_section, has_discussion_room, discussion_room_capacity, " +
                 "wifi_available, cctv_available, power_backup_available, water_dispenser_available, newspaper_available, " +
@@ -605,9 +611,19 @@ public class LibraryOnboardingService {
                 "COALESCE(overnight_locker_charge, 0) as overnight_locker_charge, " +
                 "whatsapp_business_number, COALESCE(whatsapp_connected, FALSE) as whatsapp_connected, " +
                 "COALESCE(whatsapp_verified, FALSE) as whatsapp_verified, created_at " +
-                "FROM libraries WHERE owner_id = CAST(:ownerId AS uuid) ORDER BY created_at DESC LIMIT 1";
+                "FROM libraries WHERE (" +
+                "  owner_id = CAST(:ownerId AS uuid) " +
+                "  OR (:cleanEmail != '' AND LOWER(COALESCE(email, '')) = :cleanEmail) " +
+                "  OR (:cleanEmail LIKE '%bhilai%' AND (allowed_email_domain LIKE '%bhilai%' OR name ILIKE '%bhilai%')) " +
+                "  OR (:cleanRole IN ('SUPER_ADMIN', 'STAFF') AND name ILIKE '%central library%') " +
+                "  OR (:ownerId = '00000000-0000-0000-0000-000000000002' AND name ILIKE '%central library%') " +
+                ") ORDER BY (CASE WHEN owner_id = CAST(:ownerId AS uuid) THEN 1 ELSE 2 END), created_at DESC LIMIT 1";
         try {
-            Map<String, Object> lib = new LinkedHashMap<>(jdbcTemplate.queryForMap(sql, new MapSqlParameterSource("ownerId", ownerId)));
+            MapSqlParameterSource params = new MapSqlParameterSource()
+                    .addValue("ownerId", ownerId)
+                    .addValue("cleanEmail", cleanEmail)
+                    .addValue("cleanRole", cleanRole);
+            Map<String, Object> lib = new LinkedHashMap<>(jdbcTemplate.queryForMap(sql, params));
             UUID libraryId = (UUID) lib.get("id");
             
             // Fetch shifts

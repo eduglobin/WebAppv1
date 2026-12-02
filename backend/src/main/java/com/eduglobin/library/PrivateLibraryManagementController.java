@@ -110,7 +110,10 @@ public class PrivateLibraryManagementController {
         UUID lockerId = body.get("lockerId") != null ? UUID.fromString((String) body.get("lockerId")) : null;
         BigDecimal lockerFee = body.get("lockerFee") != null ? new BigDecimal(body.get("lockerFee").toString()) : BigDecimal.ZERO;
 
-        Map<String, Object> res = privateLibraryService.createVisitorPass(id, name, phone, email, whatsapp, seatId, validFrom, validUntil, auth.getName(), hasLocker, lockerId, lockerFee);
+        String purpose = (String) body.getOrDefault("purpose", "STUDY");
+        int windowMinutes = body.get("windowMinutes") != null ? Integer.parseInt(body.get("windowMinutes").toString()) : ("BOOK_ISSUE".equalsIgnoreCase(purpose) ? 30 : 60);
+
+        Map<String, Object> res = privateLibraryService.createVisitorPass(id, name, phone, email, whatsapp, seatId, validFrom, validUntil, auth.getName(), hasLocker, lockerId, lockerFee, purpose, windowMinutes);
         return ResponseEntity.ok(res);
     }
 

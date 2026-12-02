@@ -41,7 +41,9 @@ public class PartnerLibraryController {
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getMyLibrary(@AuthenticationPrincipal Jwt jwt) {
         String ownerId = UserPrincipal.getUserId(jwt);
-        Map<String, Object> lib = onboardingService.getMyLibrary(ownerId);
+        String email = UserPrincipal.getEmail(jwt);
+        String role = UserPrincipal.getRole(jwt);
+        Map<String, Object> lib = onboardingService.getMyLibrary(ownerId, email, role);
         return ResponseEntity.ok(ApiResponse.success(lib));
     }
 

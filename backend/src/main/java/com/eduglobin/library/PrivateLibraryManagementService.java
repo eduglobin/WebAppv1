@@ -328,10 +328,19 @@ public class PrivateLibraryManagementService {
 
     @Transactional
     public Map<String, Object> createVisitorPass(UUID libraryId, String name, String phone, String email, String whatsappNumber, UUID seatId, Instant validFrom, Instant validUntil, String createdById, boolean hasLocker, UUID lockerId, BigDecimal lockerFee) {
+        return createVisitorPass(libraryId, name, phone, email, whatsappNumber, seatId, validFrom, validUntil, createdById, hasLocker, lockerId, lockerFee, "STUDY", 30);
+    }
+
+    public Map<String, Object> createVisitorPass(UUID libraryId, String name, String phone, String email, String whatsappNumber, UUID seatId, Instant validFrom, Instant validUntil, String createdById, boolean hasLocker, UUID lockerId, BigDecimal lockerFee, String purpose, int windowMinutes) {
         UUID passId = UUID.randomUUID();
         UUID resolvedLockerId = lockerId;
         BigDecimal resolvedLockerFee = lockerFee != null ? lockerFee : BigDecimal.ZERO;
         String lockerCode = null;
+        String resolvedPurpose = purpose != null ? purpose.toUpperCase() : "STUDY";
+        int resolvedWindowMinutes = "BOOK_ISSUE".equalsIgnoreCase(resolvedPurpose) ? 30 : (windowMinutes > 0 ? windowMinutes : 60);
+
+        Instant resolvedValidFrom = validFrom != null ? validFrom : Instant.now();
+        Instant resolvedValidUntil = validUntil != null ? validUntil : resolvedValidFrom.plus(Duration.ofMinutes(resolvedWindowMinutes));
 
         if (hasLocker) {
             if (resolvedLockerId == null) {
@@ -365,9 +374,9 @@ public class PrivateLibraryManagementService {
 
         String sql = "INSERT INTO visitor_temp_passes (" +
                 "id, library_id, name, phone_number, email, whatsapp_number, seat_id, valid_from, valid_until, created_by_id, " +
-                "has_locker, locker_id, locker_fee" +
+                "has_locker, locker_id, locker_fee, purpose, window_minutes, is_checked_in, checked_in_at" +
                 ") VALUES (:id, :libraryId, :name, :phone, :email, :whatsapp, :seatId, :validFrom, :validUntil, CAST(:createdById AS uuid), " +
-                ":hasLocker, :lockerId, :lockerFee)";
+                ":hasLocker, :lockerId, :lockerFee, :purpose, :windowMinutes, TRUE, CURRENT_TIMESTAMP)";
 
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("id", passId)
@@ -377,12 +386,14 @@ public class PrivateLibraryManagementService {
                 .addValue("email", email)
                 .addValue("whatsapp", whatsappNumber != null ? whatsappNumber : phone)
                 .addValue("seatId", seatId)
-                .addValue("validFrom", Timestamp.from(validFrom != null ? validFrom : Instant.now()))
-                .addValue("validUntil", Timestamp.from(validUntil != null ? validUntil : Instant.now().plus(Duration.ofMinutes(40))))
+                .addValue("validFrom", Timestamp.from(resolvedValidFrom))
+                .addValue("validUntil", Timestamp.from(resolvedValidUntil))
                 .addValue("createdById", createdById)
                 .addValue("hasLocker", hasLocker)
                 .addValue("lockerId", resolvedLockerId)
-                .addValue("lockerFee", resolvedLockerFee);
+                .addValue("lockerFee", resolvedLockerFee)
+                .addValue("purpose", resolvedPurpose)
+                .addValue("windowMinutes", resolvedWindowMinutes);
 
         jdbcTemplate.update(sql, params);
 
@@ -393,9 +404,10 @@ public class PrivateLibraryManagementService {
                     new MapSqlParameterSource("id", libraryId),
                     String.class
             );
-            String msg = String.format("Your seat at %s is booked until %s.%s",
+            String msg = String.format("Your %s pass at %s is active until %s.%s",
+                    resolvedPurpose.replace('_', ' '),
                     libName != null ? libName : "the library",
-                    (validUntil != null ? validUntil : Instant.now().plus(Duration.ofMinutes(40))).toString(),
+                    resolvedValidUntil.toString(),
                     hasLocker && lockerCode != null ? " Locker #" + lockerCode + " included (₹" + resolvedLockerFee + ")." : ""
             );
             whatsAppService.sendPlainMessage(phone, msg);
@@ -405,7 +417,9 @@ public class PrivateLibraryManagementService {
         res.put("passId", passId);
         res.put("name", name);
         res.put("phone", phone);
-        res.put("validUntil", (validUntil != null ? validUntil : Instant.now().plus(Duration.ofMinutes(40))).toString());
+        res.put("purpose", resolvedPurpose);
+        res.put("windowMinutes", resolvedWindowMinutes);
+        res.put("validUntil", resolvedValidUntil.toString());
         res.put("hasLocker", hasLocker);
         res.put("lockerId", resolvedLockerId);
         res.put("lockerCode", lockerCode);
