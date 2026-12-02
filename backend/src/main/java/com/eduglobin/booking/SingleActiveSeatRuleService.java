@@ -27,33 +27,73 @@ public class SingleActiveSeatRuleService {
      * Ignores existing bookings for the requested seat ID to allow seamless top-up / extension.
      */
     public void enforce(UUID studentId, UUID libraryId, UUID requestingSeatId) {
+        enforce(studentId, libraryId, requestingSeatId, null);
+    }
+
+    /**
+     * Enforces Module 41: Institute - One Active Seat Per Student.
+     * Ignores existing bookings for the requested seat ID to allow seamless top-up / extension.
+     * Also ignores bookings sharing the same rebookGroupId so split rebooking legs are treated as one session.
+     */
+    public void enforce(UUID studentId, UUID libraryId, UUID requestingSeatId, UUID rebookGroupId) {
+        enforceForWindow(studentId, libraryId, requestingSeatId, rebookGroupId, null, null);
+    }
+
+    /**
+     * Enforces one seat per student within the requested booking time window.
+     * Allows non-overlapping bookings across different slots or future days in the 3-day horizon,
+     * while strictly blocking another booking (same seat or different seat) that overlaps [requestedStart, requestedEnd).
+     */
+    public void enforceForWindow(
+            UUID studentId,
+            UUID libraryId,
+            UUID requestingSeatId,
+            UUID rebookGroupId,
+            java.time.Instant requestedStart,
+            java.time.Instant requestedEnd
+    ) {
         if (studentId == null || libraryId == null) return;
 
-        // 1. Query active seat bookings (LOCKED, BOOKED, IN_USE)
+        // 1. Query active seat bookings (BOOKED, IN_USE) that haven't expired
         StringBuilder sql = new StringBuilder(
                 "SELECT COUNT(*) FROM bookings b " +
                 "WHERE b.student_id = :studentId " +
-                "AND b.status IN ('LOCKED', 'BOOKED', 'IN_USE') "
+                "AND b.status IN ('BOOKED', 'IN_USE') "
         );
 
         MapSqlParameterSource params = new MapSqlParameterSource("studentId", studentId);
+
+        if (requestedStart != null && requestedEnd != null) {
+            sql.append("AND (b.valid_from IS NULL OR b.valid_from < :requestedEnd) ");
+            sql.append("AND (b.valid_until IS NULL OR b.valid_until > :requestedStart) ");
+            params.addValue("requestedStart", java.sql.Timestamp.from(requestedStart));
+            params.addValue("requestedEnd", java.sql.Timestamp.from(requestedEnd));
+        } else {
+            sql.append("AND (b.valid_until IS NULL OR b.valid_until > NOW()) ");
+        }
 
         if ("PER_LIBRARY".equalsIgnoreCase(singleSeatScope)) {
             sql.append(" AND b.library_id = :libraryId");
             params.addValue("libraryId", libraryId);
         }
 
-        if (requestingSeatId != null) {
-            // Exclude existing booking on the same seat so seamless extension/top-up is allowed
+        // Only exempt same seat when no explicit time window was provided (legacy extension compatibility)
+        if (requestingSeatId != null && (requestedStart == null || requestedEnd == null)) {
             sql.append(" AND (b.seat_id IS NULL OR b.seat_id != :requestingSeatId)");
             params.addValue("requestingSeatId", requestingSeatId);
+        }
+
+        if (rebookGroupId != null) {
+            // Exclude bookings in the same continuous rebook session
+            sql.append(" AND (b.rebook_group_id IS NULL OR b.rebook_group_id != :rebookGroupId)");
+            params.addValue("rebookGroupId", rebookGroupId);
         }
 
         Integer activeCount = jdbcTemplate.queryForObject(sql.toString(), params, Integer.class);
 
         if (activeCount != null && activeCount > 0) {
             throw new EduGlobinException(
-                    "You already have an active seat at this library. Vacate or extend your current session before booking another."
+                    "You have already booked a seat for this time slot. One student can only book one seat per time slot."
             );
         }
     }

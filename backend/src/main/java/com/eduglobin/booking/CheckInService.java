@@ -86,6 +86,7 @@ public class CheckInService {
         }
 
         Map<String, Object> booking = rows.get(0);
+        Timestamp validFrom = (Timestamp) booking.get("valid_from");
         Timestamp validUntil = (Timestamp) booking.get("valid_until");
         String currentStatus = (String) booking.get("status");
         String confirmationStatus = (String) booking.get("owner_confirmation_status");
@@ -98,6 +99,27 @@ public class CheckInService {
         Instant now = Instant.now();
 
         // 3. Validation checks
+        if (validFrom != null && now.isBefore(validFrom.toInstant())) {
+            String formattedArrival = java.time.format.DateTimeFormatter.ofPattern("dd MMM, hh:mm a")
+                    .withZone(java.time.ZoneId.of("Asia/Kolkata"))
+                    .format(validFrom.toInstant());
+            try {
+                UUID actor = scannedById != null ? scannedById : (UUID) booking.get("student_id");
+                if (actor != null) {
+                    jdbcTemplate.update(
+                            "INSERT INTO audit_logs (id, actor_id, actor_role, action, entity_type, entity_id, after_value) " +
+                                    "VALUES (:id, :actorId, 'STAFF', 'EARLY_CHECKIN_BLOCKED', 'BOOKINGS', :entityId, CAST(:val AS jsonb))",
+                            new MapSqlParameterSource()
+                                    .addValue("id", UUID.randomUUID())
+                                    .addValue("actorId", actor)
+                                    .addValue("entityId", bookingId)
+                                    .addValue("val", "{\"method\":\"" + method + "\",\"validFrom\":\"" + validFrom.toInstant() + "\"}")
+                    );
+                }
+            } catch (Exception ignored) {}
+            throw new EduGlobinException("Check-in cannot be done before scheduled arrival time (" + formattedArrival + ").");
+        }
+
         if (validUntil != null && now.isAfter(validUntil.toInstant())) {
             logScan(bookingId, scannedById, "EXPIRED", method);
             throw new EduGlobinException("Pass has expired.");

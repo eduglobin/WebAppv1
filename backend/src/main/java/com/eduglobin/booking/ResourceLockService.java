@@ -117,6 +117,34 @@ public class ResourceLockService {
         return lock != null && lock.expiresAt().isAfter(Instant.now());
     }
 
+    public java.util.Map<String, Object> getLockDiagnostics() {
+        java.util.Map<String, Object> diag = new java.util.LinkedHashMap<>();
+        boolean redisConnected = false;
+        long latencyMs = -1;
+        int redisLocks = 0;
+        try {
+            long start = System.currentTimeMillis();
+            if (redis.getConnectionFactory() != null) {
+                String pong = redis.getConnectionFactory().getConnection().ping();
+                latencyMs = System.currentTimeMillis() - start;
+                redisConnected = pong != null;
+            }
+            java.util.Set<String> keys = redis.keys("lock:*");
+            redisLocks = keys != null ? keys.size() : 0;
+        } catch (Exception e) {
+            diag.put("redisError", e.getMessage());
+        }
+        Instant now = Instant.now();
+        long activeFallback = fallbackLocks.values().stream()
+                .filter(l -> l.expiresAt().isAfter(now))
+                .count();
+        diag.put("redisConnected", redisConnected);
+        diag.put("redisLatencyMs", latencyMs);
+        diag.put("redisActiveLocks", redisLocks);
+        diag.put("fallbackActiveLocks", activeFallback);
+        return diag;
+    }
+
     private String lockKey(String resourceType, UUID resourceId) {
         return "lock:" + resourceType.toUpperCase() + ":" + resourceId.toString();
     }
