@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 
-export type SeatStatus = 'AVAILABLE' | 'LOCKED' | 'BOOKED' | 'IN_USE' | 'MAINTENANCE';
+export type SeatStatus = 'AVAILABLE' | 'LOCKED' | 'BOOKED' | 'IN_USE' | 'MAINTENANCE' | 'TEMPORARY_OUT';
 
 export interface Seat {
   id: string;
@@ -37,6 +37,8 @@ const STATUS_STYLES: Record<SeatStatus, string> = {
     'border-blue-400 bg-blue-500/10 text-blue-300 cursor-not-allowed',
   IN_USE:
     'border-red-500 bg-red-500/15 text-red-300 cursor-not-allowed',
+  TEMPORARY_OUT:
+    'border-orange-500 bg-orange-500/20 text-orange-300 animate-pulse cursor-not-allowed',
   MAINTENANCE:
     'border-slate-700 bg-slate-800/60 text-slate-600 cursor-not-allowed',
 };
@@ -57,6 +59,9 @@ function SeatCell({ seat, isMySelection, onSelect }: SeatCellProps) {
       className={`relative rounded-lg border-2 px-2 py-2 font-mono text-xs font-bold transition-all duration-200 min-w-[3.5rem] ${style}`}
     >
       <span>{seat.seatCode}</span>
+      {seat.status === 'TEMPORARY_OUT' && (
+        <span className="absolute -top-1 -left-1 text-[10px] leading-none" title="Student stepped out">⏳</span>
+      )}
       {seat.has_power_socket && (
         <span className="absolute -top-1 -right-1 text-[10px] leading-none">⚡</span>
       )}
@@ -113,6 +118,7 @@ const LEGEND_ITEMS = [
   { status: 'LOCKED' as SeatStatus,    label: 'Being Booked', color: 'bg-amber-400 animate-pulse' },
   { status: 'BOOKED' as SeatStatus,    label: 'Booked', color: 'bg-blue-400' },
   { status: 'IN_USE' as SeatStatus,    label: 'In Use', color: 'bg-red-500' },
+  { status: 'TEMPORARY_OUT' as SeatStatus, label: 'Away (Temp)', color: 'bg-orange-500 animate-pulse' },
   { status: 'MAINTENANCE' as SeatStatus, label: 'Maintenance', color: 'bg-slate-600' },
 ];
 

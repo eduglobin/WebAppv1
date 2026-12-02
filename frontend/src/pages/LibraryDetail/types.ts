@@ -1,10 +1,10 @@
-export type SeatStatus = 'AVAILABLE' | 'LOCKED' | 'BOOKED' | 'IN_USE' | 'MAINTENANCE';
+export type SeatStatus = 'AVAILABLE' | 'LOCKED' | 'BOOKED' | 'IN_USE' | 'MAINTENANCE' | 'TEMPORARY_OUT';
 
 export interface Seat {
   id: string;
   seatCode: string;
-  row_idx: number;
-  col_idx: number;
+  row_idx?: number | null;
+  col_idx?: number | null;
   status: SeatStatus;
   is_girls_only?: boolean;
   is_sofa?: boolean;
@@ -16,6 +16,23 @@ export interface Seat {
   dist_to_ac_m?: number;
   dist_to_door_m?: number;
   allocation_type?: string;
+  pos_x?: number;
+  pos_y?: number;
+  rotation_deg?: number;
+  capacity?: number;
+  layout_object_id?: string;
+}
+
+export interface LayoutObject {
+  id: string;
+  object_type: 'CHAIR' | 'SOFA' | 'CURVED_SOFA' | 'ROUND_SOFA' | 'TABLE_GROUP' | 'CHAIR_BLOCK' | 'WALL' | 'GATE';
+  zone_code?: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  rotation_deg?: number;
+  shape_params?: string | Record<string, any>;
 }
 
 export interface Shift {

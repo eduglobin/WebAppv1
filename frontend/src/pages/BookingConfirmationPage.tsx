@@ -227,14 +227,21 @@ export default function BookingConfirmationPage() {
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
-              <span className="text-xs text-slate-400 block">Valid Until</span>
-              <span className="font-semibold text-slate-800 dark:text-white text-xs">
-                {new Date(booking.validUntil).toLocaleString()}
+              <span className="text-xs text-slate-400 block">Check-In Opens (Arrival)</span>
+              <span className="font-semibold text-amber-600 dark:text-amber-400 text-xs">
+                {booking.validFrom ? new Date(booking.validFrom).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Now'}
               </span>
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800">
-              <span className="text-xs text-slate-400 block">Amount Paid</span>
+              <span className="text-xs text-slate-400 block">Valid Until</span>
+              <span className="font-semibold text-slate-800 dark:text-white text-xs">
+                {booking.validUntil ? new Date(booking.validUntil).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}
+              </span>
+            </div>
+
+            <div className="col-span-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/40 border border-slate-100 dark:border-slate-800 flex items-center justify-between">
+              <span className="text-xs text-slate-400">Amount Paid</span>
               <span className="font-semibold text-emerald-600 dark:text-emerald-400 text-sm">
                 {(booking.amountPaid + (booking.lockerFee || 0)) === 0 ? '₹0 (100% Free Pass)' : `₹${booking.amountPaid + (booking.lockerFee || 0)}`}
               </span>

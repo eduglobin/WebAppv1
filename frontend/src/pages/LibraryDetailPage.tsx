@@ -4,16 +4,20 @@ import { supabase } from '../lib/supabase';
 import { api } from '../lib/api';
 import Navbar from '../components/Navbar';
 import { useSeatMapUpdates } from '../hooks/useSeatMapUpdates';
+import { useTheme } from '../theme/ThemeContext';
 
 import { SeatStatus, Seat, Shift, LibraryInfo } from './LibraryDetail/types';
 import { formatTime, DEFAULT_SHIFTS } from './LibraryDetail/helpers';
 import LibraryDetailInfo from './LibraryDetail/LibraryDetailInfo';
+import SvgCurvedSeatMap from '../components/SeatMap/SvgCurvedSeatMap';
 
 
 
 export default function LibraryDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { resolvedTheme, setTheme } = useTheme();
+  const isDark = resolvedTheme === 'dark';
 
   const [library, setLibrary] = useState<LibraryInfo | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -28,6 +32,46 @@ export default function LibraryDetailPage() {
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
+  const [viewMode, setViewMode] = useState<'SVG_BLUEPRINT' | 'ZONE_GRID'>('SVG_BLUEPRINT');
+  const [layoutObjects, setLayoutObjects] = useState<any[]>([]);
+
+  // Dynamic Hold countdown & Seat Zone Filter
+    const [seatZoneFilter, setSeatZoneFilter] = useState<'ALL' | 'SOFA' | 'TABLE' | 'DESK' | 'SOCKET'>('ALL');
+  const [bookingDateOffset, setBookingDateOffset] = useState<number>(0);
+  const bookingDates = useMemo(() => {
+    return [0, 1, 2, 3].map(offset => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return {
+        offset,
+        day: offset === 0 ? 'Today' : d.toLocaleDateString('en-IN', { weekday: 'short' }),
+        date: d.getDate(),
+        month: d.toLocaleDateString('en-IN', { month: 'short' }),
+        formatted: d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })
+      };
+    });
+  }, []);
+
+  const handleAutoSelectBestSeat = () => {
+    const available = seats.filter(s => s.status === 'AVAILABLE');
+    if (available.length === 0) {
+      alert('No seats currently available in this shift. Please choose another shift or date.');
+      return;
+    }
+    const best = available.find(s => s.seatCode.startsWith('B') && s.has_power_socket) 
+              || available.find(s => s.seatCode.startsWith('T'))
+              || available.find(s => s.is_sofa)
+              || available[0];
+    setSelectedSeat(best);
+  };
+  const [countdownSeconds, setCountdownSeconds] = useState(600);
+
+  useEffect(() => {
+    const t = setInterval(() => {
+      setCountdownSeconds((prev) => (prev > 0 ? prev - 1 : 600));
+    }, 1000);
+    return () => clearInterval(t);
+  }, []);
 
   // Library photos from backend
   const [libraryPhotos, setLibraryPhotos] = useState<Array<{ id: string; url: string; caption?: string }>>([]);
@@ -95,10 +139,15 @@ export default function LibraryDetailPage() {
   const isInstitute = libCat === 'INSTITUTE';
   const isGovernment = libCat === 'GOVERNMENT';
 
-  // Custom time slot mode (for non-Institute libraries)
+  // Custom time slot & Institute flexible slot mode
   const [timeMode, setTimeMode] = useState<'SHIFT' | 'CUSTOM'>('SHIFT');
-  const [customStartTime, setCustomStartTime] = useState('');
-  const [customDurationMinutes, setCustomDurationMinutes] = useState(120);
+  const [customStartTime, setCustomStartTime] = useState('09:00');
+  const [customDurationMinutes, setCustomDurationMinutes] = useState(180);
+  const [flexibleStartTime, setFlexibleStartTime] = useState<string>('NOW');
+  const [flexibleDurationMinutes, setFlexibleDurationMinutes] = useState<number>(180); // Default 3h (range 1h..6h)
+  const [instituteTimeMode, setInstituteTimeMode] = useState<'PRESET' | 'CUSTOM' | 'SHIFT'>('SHIFT');
+  const [queueJoining, setQueueJoining] = useState(false);
+  const [queueStatusMsg, setQueueStatusMsg] = useState<string | null>(null);
 
   // Real-time STOMP / WebSocket & live polling hook for instant seat status updates
   useSeatMapUpdates(
@@ -133,11 +182,99 @@ export default function LibraryDetailPage() {
     return () => clearInterval(interval);
   }, [lockExpiresAt]);
 
-  // Fetch seats for chosen shift from backend
-  const fetchSeats = useCallback(async (shiftId: string) => {
+  const computeBookingWindow = useCallback((
+    dateOffset: number = bookingDateOffset,
+    shiftOverride?: Shift | null,
+    modeOverride?: 'PRESET' | 'CUSTOM' | 'SHIFT'
+  ) => {
+    const now = new Date();
+    const baseDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dateOffset);
+    const yyyy = baseDate.getFullYear();
+    const mm = String(baseDate.getMonth() + 1).padStart(2, '0');
+    const dd = String(baseDate.getDate()).padStart(2, '0');
+    const dateStr = `${yyyy}-${mm}-${dd}`;
+
+    const libCat = (library?.libraryCategory || library?.library_category || 'INSTITUTE').toUpperCase();
+    const isInst = libCat === 'INSTITUTE';
+    const effectiveMode = isInst
+      ? (modeOverride || instituteTimeMode)
+      : (modeOverride || (timeMode === 'CUSTOM' ? 'CUSTOM' : 'SHIFT'));
+
+    if (effectiveMode === 'CUSTOM') {
+      let hh = 9;
+      let min = 0;
+      if (customStartTime && customStartTime.includes(':')) {
+        const parts = customStartTime.split(':').map(Number);
+        hh = isNaN(parts[0]) ? 9 : parts[0];
+        min = isNaN(parts[1]) ? 0 : parts[1];
+      } else if (dateOffset === 0) {
+        const rounded = new Date(Math.ceil((now.getTime() + 5 * 60000) / (15 * 60000)) * (15 * 60000));
+        hh = rounded.getHours();
+        min = rounded.getMinutes();
+      }
+      const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), hh, min, 0, 0);
+      const dur = isInst ? flexibleDurationMinutes : customDurationMinutes;
+      const end = new Date(start.getTime() + dur * 60000);
+      return {
+        dateStr,
+        startDate: start,
+        endDate: end,
+        startIso: start.toISOString(),
+        endIso: end.toISOString(),
+        durationMinutes: dur,
+        isPastStart: start.getTime() < now.getTime() - 5 * 60000,
+        isPastEnd: end.getTime() <= now.getTime(),
+      };
+    }
+
+    const shift = shiftOverride || activeShift || shifts[0];
+    if (shift?.start_time && shift?.end_time) {
+      const [sh, sm] = shift.start_time.split(':').map(Number);
+      const [eh, em, es] = shift.end_time.split(':').map(Number);
+      const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), sh || 0, sm || 0, 0, 0);
+      let end = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), eh || 0, em || 0, es || 0, 0);
+      if (end.getTime() <= start.getTime()) {
+        end.setDate(end.getDate() + 1);
+      } else if (eh === 23 && em === 59) {
+        end = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate() + 1, 0, 0, 0, 0);
+      }
+      const dur = Math.max(30, Math.round((end.getTime() - start.getTime()) / 60000));
+      return {
+        dateStr,
+        startDate: start,
+        endDate: end,
+        startIso: start.toISOString(),
+        endIso: end.toISOString(),
+        durationMinutes: dur,
+        isPastStart: false,
+        isPastEnd: end.getTime() <= now.getTime(),
+      };
+    }
+
+    const start = dateOffset === 0 ? now : new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), 9, 0, 0, 0);
+    const dur = isInst ? flexibleDurationMinutes : 360;
+    const end = new Date(start.getTime() + dur * 60000);
+    return {
+      dateStr,
+      startDate: start,
+      endDate: end,
+      startIso: start.toISOString(),
+      endIso: end.toISOString(),
+      durationMinutes: dur,
+      isPastStart: false,
+      isPastEnd: end.getTime() <= now.getTime(),
+    };
+  }, [bookingDateOffset, library, instituteTimeMode, timeMode, customStartTime, flexibleDurationMinutes, customDurationMinutes, activeShift, shifts]);
+
+  // Fetch seats for chosen shift and selected date/time window from backend
+  const fetchSeats = useCallback(async (shiftId: string, windowOverride?: { dateStr: string; startIso: string; endIso: string }) => {
     if (!id) return;
     try {
-      const { data } = await api.get(`/api/v1/libraries/${id}/seats?shiftId=${shiftId}`);
+      const params = new URLSearchParams({ shiftId });
+      if (windowOverride?.dateStr) params.set('date', windowOverride.dateStr);
+      if (windowOverride?.startIso) params.set('startTime', windowOverride.startIso);
+      if (windowOverride?.endIso) params.set('endTime', windowOverride.endIso);
+      const { data } = await api.get(`/api/v1/libraries/${id}/seats?${params.toString()}`);
       const payload = data.data;
       if (payload.library) {
         setLibrary((prev) => ({
@@ -176,21 +313,24 @@ export default function LibraryDetailPage() {
     }
   }, [id]);
 
-  // Fetch real-time available seat counts for all shifts when library loads
-  const fetchShiftFreeCounts = useCallback(async (shiftList: Shift[]) => {
+  // Fetch real-time available seat counts for all shifts for selected date
+  const fetchShiftFreeCounts = useCallback(async (shiftList: Shift[], dateOffsetVal: number = bookingDateOffset) => {
     if (!id || shiftList.length === 0) return;
+    const now = new Date();
+    const baseDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() + dateOffsetVal);
+    const dateStr = `${baseDate.getFullYear()}-${String(baseDate.getMonth() + 1).padStart(2, '0')}-${String(baseDate.getDate()).padStart(2, '0')}`;
     const counts: Record<string, number> = {};
     await Promise.allSettled(
       shiftList.map(async (s) => {
         try {
-          const { data } = await api.get(`/api/v1/libraries/${id}/seats?shiftId=${s.id}`);
+          const { data } = await api.get(`/api/v1/libraries/${id}/seats?shiftId=${s.id}&date=${dateStr}`);
           const seats: any[] = data?.data?.seats || [];
           counts[s.id] = seats.filter((seat: any) => seat.status === 'AVAILABLE').length;
         } catch { counts[s.id] = 0; }
       })
     );
     setShiftFreeSeats(counts);
-  }, [id]);
+  }, [id, bookingDateOffset]);
 
   // Fetch library photos
   useEffect(() => {
@@ -254,13 +394,23 @@ export default function LibraryDetailPage() {
           }
 
           setShifts(formattedShifts);
-          const initialShift = formattedShifts.length > 0 ? formattedShifts[0] : DEFAULT_SHIFTS[0];
+          const now = new Date();
+          const nonEndedShift = formattedShifts.find((s) => {
+            if (!s.start_time || !s.end_time) return true;
+            const [sh, sm] = s.start_time.split(':').map(Number);
+            const [eh, em, es] = s.end_time.split(':').map(Number);
+            const st = new Date(now.getFullYear(), now.getMonth(), now.getDate(), sh || 0, sm || 0, 0, 0);
+            const en = new Date(now.getFullYear(), now.getMonth(), now.getDate(), eh || 0, em || 0, es || 0, 0);
+            if (en <= st) en.setDate(en.getDate() + 1);
+            return en > now;
+          });
+          const initialShift = nonEndedShift || (formattedShifts.length > 0 ? formattedShifts[0] : DEFAULT_SHIFTS[0]);
           setActiveShift(initialShift);
           if (initialShift) {
             fetchSeats(initialShift.id);
           }
           // Fetch free counts for all shifts in parallel
-          fetchShiftFreeCounts(formattedShifts);
+          fetchShiftFreeCounts(formattedShifts, 0);
         }
       })
       .catch((err) => {
@@ -269,12 +419,35 @@ export default function LibraryDetailPage() {
       .finally(() => setLoading(false));
   }, [id, fetchSeats, fetchShiftFreeCounts]);
 
+  // Automatically refresh seat availability whenever selected date, shift, or custom time slot changes
+  useEffect(() => {
+    if (!id || shifts.length === 0 || !activeShift?.id) return;
+    const win = computeBookingWindow();
+    fetchSeats(activeShift.id, { dateStr: win.dateStr, startIso: win.startIso, endIso: win.endIso });
+    fetchShiftFreeCounts(shifts, bookingDateOffset);
+  }, [
+    id,
+    shifts,
+    activeShift?.id,
+    bookingDateOffset,
+    instituteTimeMode,
+    timeMode,
+    customStartTime,
+    flexibleDurationMinutes,
+    customDurationMinutes,
+    computeBookingWindow,
+    fetchSeats,
+    fetchShiftFreeCounts,
+  ]);
+
   // Render real database seats matching owner's layout map identically
   const displayedSeats = useMemo(() => {
     if (seats && seats.length > 0) {
       return [...seats].sort((a, b) => {
-        if (a.row_idx !== b.row_idx) return a.row_idx - b.row_idx;
-        return a.col_idx - b.col_idx;
+        if (a.row_idx != null && b.row_idx != null && a.row_idx !== b.row_idx) {
+          return a.row_idx - b.row_idx;
+        }
+        return a.seatCode.localeCompare(b.seatCode, undefined, { numeric: true });
       });
     }
 
@@ -423,6 +596,26 @@ export default function LibraryDetailPage() {
     }
   };
 
+  // Institute Student Verification State
+  const [showInstituteModal, setShowInstituteModal] = useState(false);
+  const [instituteModalStep, setInstituteModalStep] = useState<'CONFIRM_RETURNING' | 'LOOKUP' | 'CASE_A' | 'CASE_B'>('LOOKUP');
+  const [lookupIdInput, setLookupIdInput] = useState('');
+  const [idLookupLoading, setIdLookupLoading] = useState(false);
+  const [rosterInfo, setRosterInfo] = useState<{ isListed: boolean; isClaimed: boolean; studentName?: string; contactNumber?: string; email?: string } | null>(null);
+  const [savedProfile, setSavedProfile] = useState<any>(null);
+
+  const [instituteForm, setInstituteForm] = useState({
+    collegeEmail: 'student@iitbhilai.ac.in',
+    collegeIdNumber: 'IITB-2026-CS101',
+    fullName: 'IIT Bhilai Scholar',
+    phone: '+91 98765 43210',
+    studentAge: 20,
+    degreeProgram: 'B.Tech',
+    branchDepartment: 'Computer Science & Engineering',
+    gender: 'FEMALE' as 'FEMALE' | 'MALE' | 'OTHER',
+  });
+  const [instituteError, setInstituteError] = useState<string | null>(null);
+
   // Seat selection with Guest Auth Gate & Backend Generalized Redis Lock
   const handleSeatSelect = useCallback(async (seat: Seat) => {
     // 1. Guest Check: Must be logged in as student
@@ -454,6 +647,15 @@ export default function LibraryDetailPage() {
       if (!confirmFemale) return;
     }
 
+    const win = computeBookingWindow();
+    const isCustomMode = (library?.libraryCategory || library?.library_category || 'INSTITUTE').toUpperCase() === 'INSTITUTE'
+      ? instituteTimeMode === 'CUSTOM'
+      : timeMode === 'CUSTOM';
+    if (win.isPastEnd || (isCustomMode && win.isPastStart)) {
+      alert('⏰ Selected time slot is in the past. Please pick an upcoming start time or tomorrow.');
+      return;
+    }
+
     // Release old lock if switching
     if (selectedSeat && selectedSeat.id !== seat.id && seatLockToken) {
       try {
@@ -467,49 +669,36 @@ export default function LibraryDetailPage() {
 
     setSelectedSeat(seat);
 
-    // Call Redis generalized lock engine
+    // Call Redis generalized lock engine with slot window validation
     try {
       const { data } = await api.post('/api/v1/resources/lock', {
         resourceType: 'SEAT',
         resourceId: seat.id,
         libraryId: id,
         shiftId: activeShift?.id || shifts[0]?.id || '11111111-1111-1111-1111-111111111111',
+        startTime: win.startIso,
+        endTime: win.endIso,
+        durationMinutes: win.durationMinutes,
       });
       if (data?.data?.lockToken) {
         setSeatLockToken(data.data.lockToken);
         setLockExpiresAt(data.data.expiresAt);
       }
     } catch (err: any) {
+      const backendMsg = err?.response?.data?.message || err?.response?.data?.error;
       if (err?.response?.status === 409) {
-        alert('⚡ That seat was just reserved by another student! Please pick another.');
+        alert(backendMsg || '⚡ That seat was just reserved by another student! Please pick another.');
+        setSelectedSeat(null);
+      } else if (backendMsg) {
+        alert(`⚠️ ${backendMsg}`);
         setSelectedSeat(null);
       } else {
-        // Fallback demo lock for instant local evaluation
+        // Fallback demo lock for offline/local evaluation only
         setSeatLockToken(`mock-lock-${seat.id}`);
         setLockExpiresAt(Date.now() + 7 * 60 * 1000);
       }
     }
-  }, [activeShift, selectedSeat, seatLockToken, id, navigate]);
-
-  // Institute Student Verification State
-  const [showInstituteModal, setShowInstituteModal] = useState(false);
-  const [instituteModalStep, setInstituteModalStep] = useState<'CONFIRM_RETURNING' | 'LOOKUP' | 'CASE_A' | 'CASE_B'>('LOOKUP');
-  const [lookupIdInput, setLookupIdInput] = useState('');
-  const [idLookupLoading, setIdLookupLoading] = useState(false);
-  const [rosterInfo, setRosterInfo] = useState<{ isListed: boolean; isClaimed: boolean; studentName?: string; contactNumber?: string; email?: string } | null>(null);
-  const [savedProfile, setSavedProfile] = useState<any>(null);
-
-  const [instituteForm, setInstituteForm] = useState({
-    collegeEmail: '',
-    collegeIdNumber: '',
-    fullName: '',
-    phone: '',
-    studentAge: 20,
-    degreeProgram: 'B.Tech',
-    branchDepartment: 'Computer Science & Engineering',
-    gender: 'FEMALE' as 'FEMALE' | 'MALE' | 'OTHER',
-  });
-  const [instituteError, setInstituteError] = useState<string | null>(null);
+  }, [activeShift, selectedSeat, seatLockToken, id, navigate, computeBookingWindow, library, instituteTimeMode, timeMode, shifts, instituteForm.gender]);
 
   const handleIdLookup = async (idToSearch?: string) => {
     const searchId = (idToSearch || lookupIdInput || instituteForm.collegeIdNumber).trim();
@@ -544,13 +733,6 @@ export default function LibraryDetailPage() {
     }
   };
 
-  // Flexible Time Slot for Institute Libraries (Student Gap Closure #2, #3, #5)
-  const [flexibleStartTime, setFlexibleStartTime] = useState<string>('NOW');
-  const [flexibleDurationMinutes, setFlexibleDurationMinutes] = useState<number>(180); // Default 3 hours, max 300m (5h cap)
-  const [instituteTimeMode, setInstituteTimeMode] = useState<'PRESET' | 'CUSTOM' | 'SHIFT'>('PRESET');
-  const [queueJoining, setQueueJoining] = useState(false);
-  const [queueStatusMsg, setQueueStatusMsg] = useState<string | null>(null);
-
   const handleJoinSeatQueue = async () => {
     if (!id) return;
     setQueueJoining(true);
@@ -574,94 +756,32 @@ export default function LibraryDetailPage() {
     }
   };
 
-  // Derive live active slot information (handles Institute flexible slot, custom time slot, and fixed daypart shift)
+  // Derive live active slot information (date + shift or custom slot)
   const getSelectedSlotInfo = useCallback(() => {
-    const libCat = (library?.libraryCategory || library?.library_category || 'PRIVATE').toUpperCase();
-    const isInstitute = libCat === 'INSTITUTE';
+    const libCat = (library?.libraryCategory || library?.library_category || 'INSTITUTE').toUpperCase();
+    const isInst = libCat === 'INSTITUTE';
+    const isFree = isInst || Number(activeShift?.daily_price ?? 0) === 0 || Boolean(library?.isFree);
+    const win = computeBookingWindow();
 
-    if (isInstitute) {
-      if (instituteTimeMode === 'CUSTOM') {
-        const startStr = customStartTime || new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
-        const [hh, mm] = (startStr || '').split(':').map(Number);
-        const startDate = new Date();
-        startDate.setHours(isNaN(hh) ? 0 : hh, isNaN(mm) ? 0 : mm, 0, 0);
-        const endDate = new Date(startDate.getTime() + flexibleDurationMinutes * 60000);
-        
-        const startFormatted = startDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
-        const endFormatted = endDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
-        const durHours = Math.floor(flexibleDurationMinutes / 60);
-        const durMins = flexibleDurationMinutes % 60;
-        const durLabel = durHours > 0 ? `${durHours}h${durMins > 0 ? ` ${durMins}m` : ''}` : `${durMins}m`;
+    const startFormatted = win.startDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+    const endFormatted = win.endDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
+    const durHours = Math.floor(win.durationMinutes / 60);
+    const durMins = win.durationMinutes % 60;
+    const durLabel = durHours > 0 ? `${durHours}h${durMins > 0 ? ` ${durMins}m` : ''}` : `${durMins}m`;
 
-        return {
-          slotLabel: 'Custom Time Slot',
-          slotName: `Custom Slot (${durLabel})`,
-          timing: `${startFormatted} - ${endFormatted} (${durLabel})`,
-          timingShort: `${startFormatted} - ${endFormatted}`,
-          price: '100% FREE',
-          isFree: true,
-          durationMinutes: flexibleDurationMinutes
-        };
-      } else if (instituteTimeMode === 'PRESET') {
-        const now = new Date();
-        const endDate = new Date(now.getTime() + flexibleDurationMinutes * 60000);
-        const startFormatted = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
-        const endFormatted = endDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
-        const durHours = Math.floor(flexibleDurationMinutes / 60);
-        const durMins = flexibleDurationMinutes % 60;
-        const durLabel = durHours > 0 ? `${durHours}h${durMins > 0 ? ` ${durMins}m` : ''}` : `${durMins}m`;
-
-        return {
-          slotLabel: 'Flexible Study Slot',
-          slotName: `From Now (${durLabel})`,
-          timing: `From Now: ${startFormatted} - ${endFormatted} (${durLabel})`,
-          timingShort: `${startFormatted} - ${endFormatted}`,
-          price: '100% FREE',
-          isFree: true,
-          durationMinutes: flexibleDurationMinutes
-        };
-      }
-    } else {
-      if (timeMode === 'CUSTOM') {
-        const startStr = customStartTime || new Date().toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit' });
-        const [hh, mm] = (startStr || '').split(':').map(Number);
-        const startDate = new Date();
-        startDate.setHours(isNaN(hh) ? 0 : hh, isNaN(mm) ? 0 : mm, 0, 0);
-        const endDate = new Date(startDate.getTime() + customDurationMinutes * 60000);
-        
-        const startFormatted = startDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
-        const endFormatted = endDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true });
-        const durHours = Math.floor(customDurationMinutes / 60);
-        const durMins = customDurationMinutes % 60;
-        const durLabel = durHours > 0 ? `${durHours}h${durMins > 0 ? ` ${durMins}m` : ''}` : `${durMins}m`;
-        const isFree = Number(activeShift?.daily_price ?? 0) === 0 || library?.isFree;
-
-        return {
-          slotLabel: 'Custom Time Slot',
-          slotName: `Custom Slot (${durLabel})`,
-          timing: `${startFormatted} - ${endFormatted} (${durLabel})`,
-          timingShort: `${startFormatted} - ${endFormatted}`,
-          price: isFree ? '100% FREE' : `₹${activeShift?.daily_price || 0}`,
-          isFree,
-          durationMinutes: customDurationMinutes
-        };
-      }
-    }
-
-    // Default Fixed Daypart Shift
-    const isFree = Number(activeShift?.daily_price ?? 0) === 0 || library?.isFree;
-    const startFormatted = activeShift ? formatTime(activeShift.start_time || '06:00:00') : '06:00 AM';
-    const endFormatted = activeShift ? formatTime(activeShift.end_time || '23:00:00') : '11:00 PM';
+    const isCustom = isInst ? instituteTimeMode === 'CUSTOM' : timeMode === 'CUSTOM';
     return {
-      slotLabel: 'Fixed Daypart Shift',
-      slotName: activeShift?.shift_name || (activeShift as any)?.shiftName || 'Standard Shift',
-      timing: `${startFormatted} - ${endFormatted}`,
-      timingShort: `${startFormatted} - ${endFormatted}`,
+      slotLabel: isCustom ? 'Custom Time Slot' : 'Academic Shift',
+      slotName: isCustom
+        ? `Custom Slot (${durLabel})`
+        : (activeShift?.shift_name || (activeShift as any)?.shiftName || 'Standard Shift'),
+      timing: `${startFormatted} – ${endFormatted} (${durLabel})`,
+      timingShort: `${startFormatted} – ${endFormatted}`,
       price: isFree ? '100% FREE' : `₹${activeShift?.daily_price || 0}`,
       isFree,
-      durationMinutes: undefined
+      durationMinutes: win.durationMinutes,
     };
-  }, [library, instituteTimeMode, flexibleDurationMinutes, customStartTime, timeMode, customDurationMinutes, activeShift]);
+  }, [library, instituteTimeMode, timeMode, activeShift, computeBookingWindow]);
 
   // Government Library Verification State (Aadhaar / Voter ID)
   const [showGovtModal, setShowGovtModal] = useState(false);
@@ -1030,28 +1150,54 @@ export default function LibraryDetailPage() {
       }
     }
 
+    const win = computeBookingWindow();
+    const isCustomMode = isInstitute ? instituteTimeMode === 'CUSTOM' : timeMode === 'CUSTOM';
+    if (win.isPastEnd || (isCustomMode && win.isPastStart)) {
+      alert('⏰ Selected time slot has already passed. Please choose an upcoming time slot or future date.');
+      return;
+    }
+
     setCheckoutLoading(true);
     setCheckoutError(null);
 
     const isFree = Number(activeShift?.daily_price) === 0 || library?.isFree;
     const paymentNonce = isFree ? 'FREE_PASS' : `test-nonce-${Date.now()}`;
 
+    // Auto-acquire lock token if missing
+    let tokenToUse = seatLockToken;
+    if (!tokenToUse && selectedSeat) {
+      try {
+        const { data: lockRes } = await api.post('/api/v1/resources/lock', {
+          resourceType: 'SEAT',
+          resourceId: selectedSeat.id,
+          libraryId: id,
+          shiftId: activeShift?.id || shifts[0]?.id || '1e863b8f-af00-44bf-9f16-81a0a977dcf0',
+          startTime: win.startIso,
+          endTime: win.endIso,
+          durationMinutes: win.durationMinutes,
+        });
+        tokenToUse = lockRes?.data?.lockToken;
+      } catch (lockErr: any) {
+        const msg = lockErr?.response?.data?.message || lockErr?.response?.data?.error;
+        if (msg) {
+          alert(`⚠️ ${msg}`);
+          setCheckoutLoading(false);
+          return;
+        }
+      }
+    }
+
     try {
       const { data } = await api.post('/api/v1/bookings/checkout', {
-        seatLockToken: seatLockToken || `token-${selectedSeat.id}`,
+        seatLockToken: tokenToUse || `token-${selectedSeat.id}`,
         seatId: selectedSeat.id,
-        shiftId: activeShift?.id || shifts[0]?.id || '11111111-1111-1111-1111-111111111111',
+        shiftId: activeShift?.id || shifts[0]?.id || '1e863b8f-af00-44bf-9f16-81a0a977dcf0',
         libraryId: id,
         passType: 'DAILY',
         paymentNonce,
-        // Duration: institute uses flexible slider; others use custom if enabled
-        durationMinutes: isInstitute
-          ? flexibleDurationMinutes
-          : (timeMode === 'CUSTOM' ? customDurationMinutes : undefined),
-        // Custom start time
-        customStartTime: isInstitute
-          ? (instituteTimeMode === 'CUSTOM' && customStartTime ? customStartTime : undefined)
-          : (timeMode === 'CUSTOM' && customStartTime ? customStartTime : undefined),
+        startTime: win.startIso,
+        durationMinutes: win.durationMinutes,
+        customStartTime: isCustomMode && customStartTime ? customStartTime : undefined,
         gender: overrides?.gender || instituteForm.gender,
         // Institute-specific
         collegeEmail: isInstitute ? (emailToUse || undefined) : undefined,
@@ -1098,7 +1244,7 @@ export default function LibraryDetailPage() {
       setCheckoutLoading(false);
     }
 
-  }, [selectedSeat, seatLockToken, activeShift, library, id, navigate, govtForm, instituteForm, timeMode, customStartTime, customDurationMinutes, flexibleDurationMinutes, shifts]);
+  }, [selectedSeat, seatLockToken, activeShift, library, id, navigate, govtForm, instituteForm, timeMode, instituteTimeMode, customStartTime, customDurationMinutes, flexibleDurationMinutes, shifts, computeBookingWindow]);
 
 
   return (
@@ -1106,114 +1252,772 @@ export default function LibraryDetailPage() {
       {activeDetailTab !== ('seat_map' as any) ? (
         <LibraryDetailInfo 
           library={library} 
+          shifts={shifts}
+          activeShift={activeShift}
+          shiftFreeSeats={shiftFreeSeats}
           onBack={() => navigate(-1)} 
           onBookSeat={() => setActiveDetailTab('seat_map' as any)} 
         />
       ) : (
-        <div className="max-w-xl mx-auto bg-gray-50 min-h-screen relative flex flex-col">
-          <div className="flex items-center justify-between p-4 bg-white border-b border-gray-100 sticky top-0 z-10">
-            <button onClick={() => setActiveDetailTab('overview')} className="p-2 -ml-2 rounded-full hover:bg-gray-100">
-              <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
-              </svg>
-            </button>
-            <span className="text-lg font-bold">Choose a seat</span>
-            <span className="text-sm border border-gray-300 rounded-md px-2.5 py-1.5 font-medium flex items-center gap-1.5">
-              ⏱ 6:41
-            </span>
-          </div>
-          
-          <div className="p-4 bg-white border-b border-gray-200">
-            <div className="flex gap-5 text-sm font-medium text-gray-400 mb-4 px-1">
-              <span className="text-black border-b-2 border-black pb-1.5">Type ↗</span>
-              <span className="hover:text-gray-700 cursor-pointer">Time ↗</span>
-              <span className="hover:text-gray-700 cursor-pointer">Seat</span>
-              <span className="hover:text-gray-700 cursor-pointer">Pay</span>
-            </div>
-            
-            <div className="bg-gray-50 p-3.5 rounded-xl border border-gray-100 text-sm mb-5 text-gray-700 leading-relaxed">
-              Monthly membership • Morning 6:00 - 12:00<br/>
-              from Tue 14 Oct
-            </div>
-            
-            <div className="flex gap-2 overflow-x-auto pb-1 hide-scrollbar">
-              <button className="px-5 py-2.5 bg-white border border-gray-200 border-b-[3px] border-b-black rounded-lg font-semibold text-sm whitespace-nowrap shadow-sm">
-                AC hall
-              </button>
-              <button className="px-5 py-2.5 bg-gray-50 border border-transparent rounded-lg font-medium text-gray-500 text-sm whitespace-nowrap hover:bg-gray-100">
-                Non-AC hall
-              </button>
-              <button className="px-5 py-2.5 bg-gray-50 border border-transparent rounded-lg font-medium text-gray-500 text-sm whitespace-nowrap hover:bg-gray-100">
-                Girls room
-              </button>
-            </div>
-          </div>
-          
-          <div className="p-5 flex-1 bg-white mt-2">
-            <div className="text-center text-[10px] font-bold text-gray-400 mb-6 tracking-[0.2em] uppercase">
-              Door and desk
-            </div>
-            
-            <div className="grid grid-cols-6 gap-3 mb-8 max-w-sm mx-auto">
-              {displayedSeats.map((seat) => {
-                const isSelected = selectedSeat?.id === seat.id;
-                const isBooked = seat.status === 'BOOKED' || seat.status === 'LOCKED' || seat.status === 'IN_USE';
-                const isGirlsOnly = seat.is_girls_only === true;
-                
-                let bgClass = "bg-white border-gray-300";
-                let textClass = "text-gray-700";
-                
-                if (isSelected) {
-                  bgClass = "bg-[#ffdb4d] border-[#ffdb4d] ring-4 ring-[#ffdb4d]/30";
-                  textClass = "text-black font-bold";
-                } else if (isGirlsOnly && !isBooked) {
-                  bgClass = "bg-pink-100 border-pink-200";
-                  textClass = "text-pink-500";
-                } else if (isBooked) {
-                  bgClass = "bg-gray-100 border-gray-200";
-                  textClass = "text-gray-400";
-                }
-
-                return (
-                  <button 
-                    key={seat.id} 
-                    onClick={() => {
-                      if (!isBooked) {
-                        setSelectedSeat(seat);
-                      }
-                    }}
-                    className={`w-11 h-11 rounded-lg border shadow-sm ${bgClass} ${textClass} flex items-center justify-center text-sm transition-all hover:border-gray-400 focus:outline-none`}
-                  >
-                    {seat.seatCode}
-                  </button>
-                )
-              })}
-            </div>
-            
-            <div className="flex flex-wrap justify-center gap-x-5 gap-y-2 text-[11px] font-medium text-gray-500 mb-8 max-w-xs mx-auto">
-              <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded border border-gray-300 bg-white inline-block"></span> free</span>
-              <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded border border-gray-200 bg-gray-100 inline-block"></span> taken</span>
-              <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded border border-pink-200 bg-pink-100 inline-block"></span> girls only</span>
-              <span className="flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded border border-[#ffdb4d] bg-[#ffdb4d] inline-block"></span> your pick</span>
-            </div>
-            
-            <button className="w-full py-3.5 border border-gray-200 rounded-xl text-sm font-semibold bg-white text-gray-700 shadow-sm hover:bg-gray-50 transition-colors flex items-center justify-center gap-2">
-              <span>✨</span> Pick best available seat
-            </button>
-          </div>
-
-          <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-4 pb-safe z-50">
-            <div className="max-w-xl mx-auto flex items-center justify-between">
-              <div>
-                <div className="font-bold text-lg">Seat {selectedSeat?.seatCode || '12'} - AC hall</div>
-                <div className="text-xs text-gray-500 mt-0.5">₹1,000 / month</div>
-              </div>
+        <div className={`w-full min-h-screen font-sans pb-36 transition-colors duration-200 ${
+          isDark ? 'bg-[#0a0d14] text-slate-100' : 'bg-[#f8fafc] text-slate-900'
+        }`}>
+          {/* TOP NAV BAR - THEME ADAPTIVE */}
+          <div className={`backdrop-blur-md sticky top-0 z-30 shadow-md transition-colors duration-200 ${
+            isDark ? 'bg-[#0c1120]/95 border-b border-amber-500/20' : 'bg-white/95 border-b border-slate-200'
+          }`}>
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between">
               <button 
-                onClick={handleCheckout}
-                className="bg-[#ffdb4d] hover:bg-[#e6c545] text-black font-semibold rounded-lg px-8 py-3.5 transition-colors shadow-sm"
+                onClick={() => setActiveDetailTab('overview')} 
+                className={`flex items-center gap-2 text-sm font-bold transition-colors p-2 -ml-2 rounded-xl ${
+                  isDark 
+                    ? 'text-amber-200/90 hover:text-amber-400 hover:bg-white/5' 
+                    : 'text-slate-700 hover:text-slate-900 hover:bg-slate-100'
+                }`}
               >
-                Continue
+                <svg xmlns="http://www.w3.org/2000/svg" className="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                  <path fillRule="evenodd" d="M9.707 16.707a1 1 0 01-1.414 0l-6-6a1 1 0 010-1.414l6-6a1 1 0 011.414 1.414L5.414 9H17a1 1 0 110 2H5.414l4.293 4.293a1 1 0 010 1.414z" clipRule="evenodd" />
+                </svg>
+                <span className="hidden sm:inline">Back to Overview</span>
               </button>
+
+              <div className="flex items-center gap-3">
+                <span className={`text-lg sm:text-xl font-black tracking-tight ${
+                  isDark ? 'text-amber-50' : 'text-slate-900'
+                }`}>
+                  Choose a Seat
+                </span>
+                <span className={`px-3 py-0.5 rounded-full text-xs font-extrabold border ${
+                  isDark 
+                    ? 'bg-amber-500/10 text-amber-300 border-amber-500/30' 
+                    : 'bg-amber-100 text-amber-900 border-amber-300'
+                }`}>
+                  {library?.name || 'Central Library - IIT Bhilai'}
+                </span>
+              </div>
+
+              {/* DYNAMIC TIME COUNTER & THEME TOGGLE */}
+              <div className="flex items-center gap-2">
+                <span className={`text-xs sm:text-sm border rounded-xl px-3 py-1.5 font-mono font-bold flex items-center gap-2 shadow-sm ${
+                  secondsLeft !== null && secondsLeft < 60
+                    ? 'border-rose-400 bg-rose-500/10 text-rose-500 animate-pulse'
+                    : isDark
+                    ? 'border-amber-400/40 bg-amber-500/10 text-amber-300'
+                    : 'border-amber-300 bg-amber-50 text-amber-900'
+                }`}>
+                  <span className="text-base text-amber-500">⏱</span>
+                  <span>
+                    {(() => {
+                      const total = secondsLeft !== null ? secondsLeft : countdownSeconds;
+                      const m = Math.floor(total / 60);
+                      const s = total % 60;
+                      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+                    })()}
+                  </span>
+                  <span className={`text-[10px] uppercase font-bold hidden sm:inline ${
+                    isDark ? 'text-amber-400/70' : 'text-amber-800'
+                  }`}>Hold Window</span>
+                </span>
+
+                <button
+                  onClick={() => setTheme(isDark ? 'light' : 'dark')}
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-black transition-all flex items-center gap-1.5 cursor-pointer shadow-sm ${
+                    isDark 
+                      ? 'bg-[#161f33] hover:bg-[#1f2b46] border-amber-500/40 text-amber-300' 
+                      : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-800'
+                  }`}
+                  title="Toggle Light / Dark Theme"
+                >
+                  <span>{isDark ? '☀️ Light' : '🌙 Dark'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
+            {/* STEP FLOW INDICATOR */}
+            <div className="flex items-center gap-6 text-xs sm:text-sm font-bold text-slate-500 mb-6 border-b border-slate-800/80 pb-3">
+              <span className="text-amber-400 font-extrabold border-b-2 border-amber-400 pb-3 -mb-3 flex items-center gap-1.5">
+                <span>1.</span> Layout & Seat Map ↗
+              </span>
+              <span className="hover:text-slate-300 cursor-pointer flex items-center gap-1.5">
+                <span>2.</span> Identity Verification ↗
+              </span>
+              <span className="hover:text-slate-300 cursor-pointer flex items-center gap-1.5">
+                <span>3.</span> Live Pass Issuance
+              </span>
+            </div>
+
+            {/* DYNAMIC POLICY & OPERATING HOURS SUMMARY CARD */}
+            <div className={`rounded-3xl border p-5 sm:p-6 shadow-xl mb-6 relative overflow-hidden transition-colors duration-200 ${
+              isDark ? 'bg-[#111726] border-slate-800' : 'bg-white border-slate-200 shadow-md'
+            }`}>
+              <div className="absolute top-0 right-0 w-80 h-80 bg-amber-500/5 rounded-full blur-3xl pointer-events-none"></div>
+
+              <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                <div className="space-y-1.5 flex-1">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <span className="text-2xl">🏛️</span>
+                    <h3 className={`text-base sm:text-lg font-black ${isDark ? 'text-amber-50' : 'text-slate-900'}`}>
+                      {isInstitute 
+                        ? 'Institutional Academic Seat Allocation Policy' 
+                        : isGovernment 
+                        ? 'Civic Open Learning Access Policy' 
+                        : 'Standard Library Membership Policy'}
+                    </h3>
+                    <span className="px-3 py-0.5 rounded-full text-xs font-black bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                      {isInstitute || isGovernment || library?.isFree ? '100% Free Campus Pass' : 'Subsidized'}
+                    </span>
+                  </div>
+
+                  {(() => {
+                    const slotInfo = getSelectedSlotInfo();
+                    const totalSeatsCount = seats.length || library?.total_seats || 70;
+                    const occupiedCount = seats.filter((s) => s.status !== 'AVAILABLE').length;
+                    return (
+                      <>
+                        <p className={`text-xs sm:text-sm leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                          <strong>{slotInfo.slotName}</strong> ({slotInfo.timing}) • Scheduled for{' '}
+                          <strong className={isDark ? 'text-amber-300' : 'text-amber-700'}>
+                            {bookingDates[bookingDateOffset]?.day}, {bookingDates[bookingDateOffset]?.formatted}
+                          </strong>
+                        </p>
+                        <div className={`text-xs flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                          <span>🏢 Domain: <strong className={isDark ? 'text-amber-300' : 'text-amber-700'}>@{library?.allowed_email_domain || 'iitbhilai.ac.in'}</strong></span>
+                          <span>⚡ Power Sockets: <strong className={isDark ? 'text-amber-300' : 'text-amber-700'}>All Desks & Sofas</strong></span>
+                          <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                            🟢 {totalSeatsCount - occupiedCount} Free • 🔴 {occupiedCount} / {totalSeatsCount} Occupied in Selected Slot
+                          </span>
+                        </div>
+                      </>
+                    );
+                  })()}
+
+                  {/* MODE SWITCHER: PRESET SHIFTS VS CUSTOM TIME SLOT */}
+                  <div className="pt-3 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInstituteTimeMode('SHIFT');
+                        setTimeMode('SHIFT');
+                        setSelectedSeat(null);
+                      }}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-black border transition cursor-pointer ${
+                        (isInstitute ? instituteTimeMode !== 'CUSTOM' : timeMode !== 'CUSTOM')
+                          ? 'bg-[#ffdb4d] text-slate-950 border-amber-400 shadow-sm'
+                          : isDark
+                          ? 'bg-[#161f33] text-slate-300 border-slate-700 hover:border-amber-400/50'
+                          : 'bg-slate-100 text-slate-700 border-slate-300 hover:border-amber-400'
+                      }`}
+                    >
+                      📅 Preset Academic Shifts
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInstituteTimeMode('CUSTOM');
+                        setTimeMode('CUSTOM');
+                        setSelectedSeat(null);
+                      }}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-black border transition cursor-pointer ${
+                        (isInstitute ? instituteTimeMode === 'CUSTOM' : timeMode === 'CUSTOM')
+                          ? 'bg-[#ffdb4d] text-slate-950 border-amber-400 shadow-sm'
+                          : isDark
+                          ? 'bg-[#161f33] text-slate-300 border-slate-700 hover:border-amber-400/50'
+                          : 'bg-slate-100 text-slate-700 border-slate-300 hover:border-amber-400'
+                      }`}
+                    >
+                      ⏱️ Custom Time Slot
+                    </button>
+                  </div>
+                </div>
+
+                {/* DYNAMIC SHIFT OR CUSTOM TIME SLOT PICKER */}
+                {(isInstitute ? instituteTimeMode === 'CUSTOM' : timeMode === 'CUSTOM') ? (
+                  <div className={`p-4 rounded-2xl border space-y-3 lg:min-w-[360px] ${
+                    isDark ? 'bg-[#161f33] border-amber-500/30' : 'bg-amber-50/60 border-amber-300'
+                  }`}>
+                    <div className="flex items-center justify-between gap-3">
+                      <label className={`text-xs font-black uppercase tracking-wider ${isDark ? 'text-amber-300' : 'text-amber-900'}`}>
+                        Arrival Start Time:
+                      </label>
+                      <input
+                        type="time"
+                        value={customStartTime || '09:00'}
+                        onChange={(e) => {
+                          setCustomStartTime(e.target.value);
+                          setSelectedSeat(null);
+                        }}
+                        className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-bold outline-none ${
+                          isDark ? 'bg-[#0c1120] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                        }`}
+                      />
+                    </div>
+                    <div>
+                      <span className={`block text-[11px] font-bold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                        Study Duration (Max 6h/day):
+                      </span>
+                      <div className="grid grid-cols-6 gap-1.5">
+                        {[60, 120, 180, 240, 300, 360].map((mins) => {
+                          const currentDur = isInstitute ? flexibleDurationMinutes : customDurationMinutes;
+                          const active = currentDur === mins;
+                          return (
+                            <button
+                              key={mins}
+                              type="button"
+                              onClick={() => {
+                                if (isInstitute) setFlexibleDurationMinutes(mins);
+                                else setCustomDurationMinutes(mins);
+                                setSelectedSeat(null);
+                              }}
+                              className={`py-1.5 rounded-xl text-xs font-black border transition cursor-pointer ${
+                                active
+                                  ? 'bg-[#ffdb4d] text-slate-950 border-amber-400 shadow-sm'
+                                  : isDark
+                                  ? 'bg-[#0c1120] text-slate-300 border-slate-700 hover:border-amber-400/50'
+                                  : 'bg-white text-slate-700 border-slate-300 hover:border-amber-400'
+                              }`}
+                            >
+                              {mins / 60}h
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    {(() => {
+                      const w = computeBookingWindow();
+                      if (w.isPastEnd || w.isPastStart) {
+                        return (
+                          <div className="text-[11px] font-bold text-rose-500">
+                            ⚠️ This time has passed for today. Choose a later start time or Tomorrow.
+                          </div>
+                        );
+                      }
+                      return (
+                        <div className="text-[11px] font-mono text-emerald-500 font-bold">
+                          ✓ Window: {getSelectedSlotInfo().timingShort} ({bookingDates[bookingDateOffset]?.day})
+                        </div>
+                      );
+                    })()}
+                  </div>
+                ) : (
+                  <div className="shrink-0 flex flex-wrap gap-2 pt-2 lg:pt-0 lg:max-w-[560px]">
+                    {shifts.map((shift) => {
+                      const isSelected = activeShift?.id === shift.id;
+                      const freeCount = shiftFreeSeats[shift.id] ?? seats.filter(s => s.status === 'AVAILABLE').length;
+                      const shiftWin = computeBookingWindow(bookingDateOffset, shift, 'SHIFT');
+                      const isEndedToday = bookingDateOffset === 0 && shiftWin.isPastEnd;
+                      return (
+                        <button
+                          key={shift.id}
+                          disabled={isEndedToday}
+                          onClick={() => {
+                            setInstituteTimeMode('SHIFT');
+                            setTimeMode('SHIFT');
+                            setActiveShift(shift);
+                            setSelectedSeat(null);
+                          }}
+                          className={`px-4 py-2.5 rounded-2xl text-xs font-extrabold transition-all flex flex-col items-start gap-0.5 border ${
+                            isEndedToday
+                              ? 'bg-slate-800/40 text-slate-500 border-slate-800 cursor-not-allowed opacity-50'
+                              : isSelected
+                              ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 border-amber-400 shadow-lg shadow-amber-500/20 ring-2 ring-amber-400/40 cursor-pointer'
+                              : isDark
+                              ? 'bg-[#161f33] hover:bg-[#1d2944] text-slate-200 border-slate-700/80 hover:border-amber-400/40 cursor-pointer'
+                              : 'bg-slate-50 hover:bg-amber-50 text-slate-800 border-slate-300 hover:border-amber-400 cursor-pointer'
+                          }`}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            <span>{shift.shift_name}</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                              isEndedToday
+                                ? 'bg-slate-900 text-slate-500'
+                                : isSelected
+                                ? 'bg-slate-950 text-amber-300'
+                                : isDark
+                                ? 'bg-slate-800 text-slate-300'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}>
+                              {isEndedToday ? 'Ended' : `${freeCount} free`}
+                            </span>
+                          </div>
+                          <span className={`text-[11px] font-normal font-mono ${isSelected ? 'text-slate-900 font-semibold' : isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                            {formatTime(shift.start_time)} – {formatTime(shift.end_time)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+                            {/* BOOKMYSHOW 3-DAY ADVANCE DATE PICKER */}
+              <div className="mt-5 pt-4 border-t border-slate-800/80">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-base">📅</span>
+                    <span className="text-xs font-black uppercase tracking-wider text-amber-500 dark:text-amber-400">
+                      Select Booking Date (3-Day Prior Horizon):
+                    </span>
+                    <span className="text-xs font-bold text-slate-300">
+                      • {bookingDates[bookingDateOffset]?.formatted}
+                    </span>
+                  </div>
+
+                  <button
+                    onClick={handleAutoSelectBestSeat}
+                    className="px-4 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-md hover:scale-105 transition flex items-center gap-1.5 cursor-pointer ml-auto"
+                    title="Automatically find and pick the best available seat"
+                  >
+                    <span>⚡</span> Auto Select Best Seat
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2.5 overflow-x-auto pb-1">
+                  {bookingDates.map((bDate) => {
+                    const isSelected = bookingDateOffset === bDate.offset;
+                    return (
+                      <button
+                        key={bDate.offset}
+                        onClick={() => {
+                          setBookingDateOffset(bDate.offset);
+                          setSelectedSeat(null);
+                        }}
+                        className={`px-4 py-2 rounded-2xl flex flex-col items-center justify-center min-w-[80px] transition-all border cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#ffdb4d] text-slate-950 border-amber-500 shadow-md font-black scale-105'
+                            : 'bg-[#161f33] text-slate-300 border-slate-700/80 hover:border-amber-400/50 font-bold'
+                        }`}
+                      >
+                        <span className="text-[10px] uppercase font-bold tracking-wider">{bDate.day}</span>
+                        <span className="text-base font-black leading-tight">{bDate.date}</span>
+                        <span className="text-[9px] font-semibold">{bDate.month}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* DYNAMIC ZONE FILTER TABS */}
+              <div className="mt-5 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-extrabold text-amber-400/80 uppercase tracking-widest mr-1">Zone Filter:</span>
+                  <button
+                    onClick={() => setSeatZoneFilter('ALL')}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all ${
+                      seatZoneFilter === 'ALL'
+                        ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-md'
+                        : 'bg-[#161f33] text-slate-300 hover:bg-[#1d2944] border border-slate-700/60'
+                    }`}
+                  >
+                    All Seats ({displayedSeats.length})
+                  </button>
+                  <button
+                    onClick={() => setSeatZoneFilter('SOFA')}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                      seatZoneFilter === 'SOFA'
+                        ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-md'
+                        : 'bg-[#161f33] text-slate-300 hover:bg-[#1d2944] border border-slate-700/60'
+                    }`}
+                  >
+                    <span>🛋️</span> Luxury Sofas ({displayedSeats.filter(s => s.is_sofa || s.seatCode.startsWith('S')).length})
+                  </button>
+                  <button
+                    onClick={() => setSeatZoneFilter('TABLE')}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                      seatZoneFilter === 'TABLE'
+                        ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-md'
+                        : 'bg-[#161f33] text-slate-300 hover:bg-[#1d2944] border border-slate-700/60'
+                    }`}
+                  >
+                    <span>🪑</span> Collaborative Tables ({displayedSeats.filter(s => !s.is_sofa && (s.seat_type === 'TABLE' || s.seatCode.startsWith('T'))).length})
+                  </button>
+                  <button
+                    onClick={() => setSeatZoneFilter('DESK')}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                      seatZoneFilter === 'DESK'
+                        ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-md'
+                        : 'bg-[#161f33] text-slate-300 hover:bg-[#1d2944] border border-slate-700/60'
+                    }`}
+                  >
+                    <span>💻</span> Focus Desks ({displayedSeats.filter(s => !s.is_sofa && s.seat_type !== 'TABLE' && !s.seatCode.startsWith('S') && !s.seatCode.startsWith('T')).length})
+                  </button>
+                  <button
+                    onClick={() => setSeatZoneFilter('SOCKET')}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black transition-all flex items-center gap-1.5 ${
+                      seatZoneFilter === 'SOCKET'
+                        ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 shadow-md'
+                        : 'bg-[#161f33] text-slate-300 hover:bg-[#1d2944] border border-slate-700/60'
+                    }`}
+                  >
+                    <span>⚡</span> With Socket ({displayedSeats.filter(s => s.has_power_socket).length})
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => {
+                    const available = displayedSeats.filter(s => s.status === 'AVAILABLE');
+                    if (available.length > 0) {
+                      const preferred = available.find(s => s.has_power_socket && (s.is_sofa || s.seatCode.startsWith('S')))
+                        || available.find(s => s.has_power_socket)
+                        || available[0];
+                      handleSeatSelect(preferred);
+                    }
+                  }}
+                  className="px-4 py-2 bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 font-black rounded-xl text-xs shadow-lg shadow-amber-400/20 flex items-center gap-1.5 transition-all hover:scale-105"
+                >
+                  <span>✨</span> Auto-Pick Best Available Seat
+                </button>
+              </div>
+            </div>
+
+            {/* VIEW MODE TOGGLE: SVG ROUND HALL BLUEPRINT vs CATEGORIZED ZONES */}
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('SVG_BLUEPRINT')}
+                  className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer shadow-sm ${
+                    viewMode === 'SVG_BLUEPRINT'
+                      ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 ring-2 ring-amber-400/50'
+                      : isDark
+                      ? 'bg-[#161f33] text-slate-300 hover:bg-[#1f2b46] border border-slate-700/80'
+                      : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-300'
+                  }`}
+                >
+                  <span>🏛️</span> Round Hall Blueprint (SVG)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('ZONE_GRID')}
+                  className={`px-4 py-2 rounded-xl text-xs font-black transition-all flex items-center gap-2 cursor-pointer shadow-sm ${
+                    viewMode === 'ZONE_GRID'
+                      ? 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 ring-2 ring-amber-400/50'
+                      : isDark
+                      ? 'bg-[#161f33] text-slate-300 hover:bg-[#1f2b46] border border-slate-700/80'
+                      : 'bg-white text-slate-700 hover:bg-slate-100 border border-slate-300'
+                  }`}
+                >
+                  <span>📋</span> Categorized Zones (Grid)
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs font-bold text-amber-500">
+                <span>⚡ Coordinate &amp; Polar Numbered Layout (68 Spots)</span>
+              </div>
+            </div>
+
+            {viewMode === 'SVG_BLUEPRINT' ? (
+              <div className="mb-8">
+                <SvgCurvedSeatMap
+                  seats={seats}
+                  layoutObjects={layoutObjects}
+                  selectedSeat={selectedSeat}
+                  onSelectSeat={handleSeatSelect}
+                  isDark={isDark}
+                />
+              </div>
+            ) : (
+            /* SEAT MAP LAYOUT - THEME ADAPTIVE CONTAINER */
+            <div className={`rounded-3xl border p-6 sm:p-8 shadow-xl mb-8 transition-colors duration-200 ${
+              isDark ? 'bg-[#111726] border-slate-800' : 'bg-white border-slate-200 shadow-md'
+            }`}>
+              <div className="text-center mb-8">
+                <div className={`inline-block px-8 py-2.5 rounded-2xl border font-extrabold text-xs uppercase tracking-[0.25em] shadow-md ${
+                  isDark ? 'bg-[#161f33] border-amber-500/30 text-amber-300' : 'bg-amber-50 border-amber-300 text-amber-900'
+                }`}>
+                  🚪 Main Entrance • Central Library Hall (IIT Bhilai)
+                </div>
+              </div>
+
+              {/* SEAT ZONES RENDERING */}
+              <div className="space-y-8">
+                {/* ZONE 1: LUXURY SOFAS */}
+                {(seatZoneFilter === 'ALL' || seatZoneFilter === 'SOFA' || seatZoneFilter === 'SOCKET') && (
+                  <div className={`p-5 rounded-3xl border ${
+                    isDark ? 'bg-gradient-to-b from-amber-950/20 to-transparent border-amber-500/30' : 'bg-amber-50/50 border-amber-200'
+                  }`}>
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="flex items-center gap-2">
+                        <span className="text-2xl">🛋️</span>
+                        <h4 className={`text-sm font-black uppercase tracking-wide ${isDark ? 'text-amber-300' : 'text-amber-900'}`}>
+                          Zone A: Luxury Sofa Lounge (S01 – S10)
+                        </h4>
+                        <span className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
+                          isDark ? 'text-amber-200 bg-amber-500/20 border-amber-500/30' : 'text-amber-950 bg-amber-200 border-amber-300'
+                        }`}>
+                          Ergonomic Foam • Dual Sockets
+                        </span>
+                      </div>
+                      <span className={`text-xs font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>10 Luxury Desks</span>
+                    </div>
+
+                    <div className="grid grid-cols-5 sm:grid-cols-5 md:grid-cols-10 gap-3">
+                      {displayedSeats.filter(s => s.is_sofa || s.seatCode.startsWith('S')).map((seat) => {
+                        const isSelected = selectedSeat?.id === seat.id;
+                        const isBooked = seat.status === 'BOOKED' || seat.status === 'LOCKED' || seat.status === 'IN_USE';
+                        return (
+                          <button
+                            key={seat.id}
+                            disabled={isBooked}
+                            onClick={() => !isBooked && handleSeatSelect(seat)}
+                            className={`relative h-14 rounded-2xl border font-black text-sm transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                              isSelected
+                                ? isDark
+                                  ? 'bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 text-slate-950 ring-4 ring-amber-400/40 shadow-xl shadow-amber-400/30 scale-105 z-10'
+                                  : 'bg-[#ffdb4d] text-slate-950 ring-4 ring-amber-400/50 border-amber-400 shadow-xl scale-105 z-10'
+                                : isBooked
+                                ? isDark
+                                  ? 'bg-[#0e1320] border-slate-800/80 text-slate-500 cursor-not-allowed opacity-60'
+                                  : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-60'
+                                : isDark
+                                ? 'bg-[#161f33] hover:bg-[#1f2b46] border-slate-700/80 text-amber-50 hover:border-amber-400 hover:scale-105 shadow-sm'
+                                : 'bg-white hover:bg-amber-50 border-slate-300 text-slate-900 hover:border-amber-400 hover:scale-105 shadow-xs'
+                            }`}
+                          >
+                            <span className="text-xs">{seat.seatCode}</span>
+                            <span className={`text-[10px] flex items-center gap-0.5 ${isSelected ? 'text-slate-900 font-bold' : isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                              {isBooked ? '🔒 Taken' : '⚡ Sofa'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* ZONE 2: COLLABORATIVE STUDY TABLES */}
+                {(seatZoneFilter === 'ALL' || seatZoneFilter === 'TABLE' || seatZoneFilter === 'SOCKET') && (
+                  <div className={`p-5 rounded-3xl border ${
+                    isDark ? 'bg-gradient-to-b from-blue-950/20 to-transparent border-blue-500/30' : 'bg-blue-50/40 border-blue-200'
+                  }`}>
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="flex items-center gap-2">
+                        <span className="text-2xl">🪑</span>
+                        <h4 className={`text-sm font-black uppercase tracking-wide ${isDark ? 'text-blue-300' : 'text-blue-900'}`}>
+                          Zone B: Collaborative Study Tables (T01 – T20)
+                        </h4>
+                        <span className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
+                          isDark ? 'text-blue-200 bg-blue-500/20 border-blue-500/30' : 'text-blue-950 bg-blue-200 border-blue-300'
+                        }`}>
+                          Group Discussion Hubs
+                        </span>
+                      </div>
+                      <span className={`text-xs font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>20 Desks</span>
+                    </div>
+
+                    <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-10 gap-3">
+                      {displayedSeats.filter(s => !s.is_sofa && (s.seat_type === 'TABLE' || s.seatCode.startsWith('T'))).map((seat) => {
+                        const isSelected = selectedSeat?.id === seat.id;
+                        const isBooked = seat.status === 'BOOKED' || seat.status === 'LOCKED' || seat.status === 'IN_USE';
+                        return (
+                          <button
+                            key={seat.id}
+                            disabled={isBooked}
+                            onClick={() => !isBooked && handleSeatSelect(seat)}
+                            className={`relative h-14 rounded-2xl border font-black text-sm transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                              isSelected
+                                ? isDark
+                                  ? 'bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 text-slate-950 ring-4 ring-amber-400/40 shadow-xl shadow-amber-400/30 scale-105 z-10'
+                                  : 'bg-[#ffdb4d] text-slate-950 ring-4 ring-amber-400/50 border-amber-400 shadow-xl scale-105 z-10'
+                                : isBooked
+                                ? isDark
+                                  ? 'bg-[#0e1320] border-slate-800/80 text-slate-500 cursor-not-allowed opacity-60'
+                                  : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-60'
+                                : isDark
+                                ? 'bg-[#161f33] hover:bg-[#1f2b46] border-slate-700/80 text-amber-50 hover:border-blue-400 hover:scale-105 shadow-sm'
+                                : 'bg-white hover:bg-blue-50 border-slate-300 text-slate-900 hover:border-blue-400 hover:scale-105 shadow-xs'
+                            }`}
+                          >
+                            <span className="text-xs">{seat.seatCode}</span>
+                            <span className={`text-[10px] flex items-center gap-0.5 ${isSelected ? 'text-slate-900 font-bold' : isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                              {isBooked ? '🔒 Taken' : '⚡ Table'}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* ZONE 3: FOCUS STUDY DESKS */}
+                {(seatZoneFilter === 'ALL' || seatZoneFilter === 'DESK' || seatZoneFilter === 'SOCKET') && (
+                  <div className={`p-5 rounded-3xl border ${
+                    isDark ? 'bg-gradient-to-b from-slate-900/60 to-transparent border-slate-800' : 'bg-slate-50 border-slate-200'
+                  }`}>
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="flex items-center gap-2">
+                        <span className="text-2xl">💻</span>
+                        <h4 className={`text-sm font-black uppercase tracking-wide ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                          Zone C: Individual Silent Focus Desks (D01 – D40)
+                        </h4>
+                        <span className={`text-[11px] font-extrabold px-2.5 py-0.5 rounded-full border ${
+                          isDark ? 'text-slate-300 bg-slate-800 border-slate-700' : 'text-slate-700 bg-slate-200 border-slate-300'
+                        }`}>
+                          Quiet Research Zone
+                        </span>
+                      </div>
+                      <span className={`text-xs font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>40 Desks</span>
+                    </div>
+
+                    <div className="grid grid-cols-4 sm:grid-cols-6 md:grid-cols-8 lg:grid-cols-10 gap-3">
+                      {displayedSeats.filter(s => !s.is_sofa && s.seat_type !== 'TABLE' && !s.seatCode.startsWith('S') && !s.seatCode.startsWith('T')).map((seat) => {
+                        const isSelected = selectedSeat?.id === seat.id;
+                        const isBooked = seat.status === 'BOOKED' || seat.status === 'LOCKED' || seat.status === 'IN_USE';
+                        return (
+                          <button
+                            key={seat.id}
+                            disabled={isBooked}
+                            onClick={() => !isBooked && handleSeatSelect(seat)}
+                            className={`relative h-14 rounded-2xl border font-black text-sm transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer ${
+                              isSelected
+                                ? isDark
+                                  ? 'bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 text-slate-950 ring-4 ring-amber-400/40 shadow-xl shadow-amber-400/30 scale-105 z-10'
+                                  : 'bg-[#ffdb4d] text-slate-950 ring-4 ring-amber-400/50 border-amber-400 shadow-xl scale-105 z-10'
+                                : isBooked
+                                ? isDark
+                                  ? 'bg-[#0e1320] border-slate-800/80 text-slate-500 cursor-not-allowed opacity-60'
+                                  : 'bg-slate-100 border-slate-200 text-slate-400 cursor-not-allowed opacity-60'
+                                : isDark
+                                ? 'bg-[#161f33] hover:bg-[#1f2b46] border-slate-700/80 text-amber-50 hover:border-amber-400/60 hover:scale-105 shadow-sm'
+                                : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-900 hover:border-amber-400 hover:scale-105 shadow-xs'
+                            }`}
+                          >
+                            <span className="text-xs">{seat.seatCode}</span>
+                            <span className={`text-[10px] flex items-center gap-0.5 ${isSelected ? 'text-slate-900 font-bold' : isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                              {isBooked ? '🔒 Taken' : (seat.has_power_socket ? '⚡ Desk' : '💻 Desk')}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* LIVE LEGEND */}
+              <div className={`mt-8 pt-6 border-t flex flex-wrap items-center justify-center gap-6 text-xs font-bold ${
+                isDark ? 'border-slate-800/80 text-slate-300' : 'border-slate-200 text-slate-600'
+              }`}>
+                <span className="flex items-center gap-2">
+                  <span className={`w-4 h-4 rounded-md border inline-block ${isDark ? 'border-slate-700 bg-[#161f33]' : 'border-slate-300 bg-white'}`}></span>
+                  <span>Available ({seats.filter(s => s.status === 'AVAILABLE').length})</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className={`w-4 h-4 rounded-md border inline-block text-[10px] flex items-center justify-center ${isDark ? 'border-slate-800 bg-[#0e1320] text-slate-500' : 'border-slate-200 bg-slate-100 text-slate-400'}`}>🔒</span>
+                  <span>Taken / Occupied ({seats.filter(s => s.status !== 'AVAILABLE').length})</span>
+                </span>
+                <span className="flex items-center gap-2">
+                  <span className="w-4 h-4 rounded-md bg-[#ffdb4d] border border-amber-400 inline-block shadow-sm"></span>
+                  <span className={isDark ? 'text-amber-300' : 'text-amber-900'}>Your Selection</span>
+                </span>
+                <span className="flex items-center gap-1.5 text-amber-500 font-bold">
+                  <span>⚡</span>
+                  <span>Power Socket Ready</span>
+                </span>
+              </div>
+            </div>
+            )}
+
+            {/* WAITING QUEUE BANNER WHEN SELECTED SLOT HAS ZERO FREE SEATS */}
+            {seats.length > 0 && seats.filter(s => s.status === 'AVAILABLE').length === 0 && (
+              <div className={`rounded-3xl border p-6 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                isDark ? 'bg-amber-950/20 border-amber-500/40 text-amber-100' : 'bg-amber-50 border-amber-300 text-amber-950'
+              }`}>
+                <div>
+                  <h4 className="text-base font-black flex items-center gap-2">
+                    <span>⏳</span> All {seats.length} Seats Reserved for This Slot
+                  </h4>
+                  <p className={`text-xs mt-1 ${isDark ? 'text-amber-200/80' : 'text-amber-900/80'}`}>
+                    Join the FIFO waiting queue and you will be offered the next seat automatically when a student vacates or reduces time.
+                  </p>
+                  {queueStatusMsg && (
+                    <p className="text-xs font-bold text-emerald-500 mt-2">{queueStatusMsg}</p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={queueJoining}
+                  onClick={handleJoinSeatQueue}
+                  className="px-6 py-3 rounded-2xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-black text-xs shadow-md transition cursor-pointer disabled:opacity-50 shrink-0"
+                >
+                  {queueJoining ? 'Joining Queue...' : '⏳ Join Waiting Queue'}
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* FULL WIDTH STICKY ACTION BAR - THEME ADAPTIVE */}
+          <div className={`fixed bottom-0 left-0 right-0 p-4 pb-safe z-30 shadow-2xl backdrop-blur-md transition-colors duration-200 ${
+            isDark 
+              ? 'bg-[#0c1120]/95 border-t border-amber-500/20 text-amber-50' 
+              : 'bg-white/95 border-t border-slate-200 text-slate-900'
+          }`}>
+            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className={`font-black text-lg sm:text-xl ${isDark ? 'text-amber-50' : 'text-slate-900'}`}>
+                    {selectedSeat ? (
+                      <>
+                        Seat {selectedSeat.seatCode}
+                        <span className={`text-xs font-normal ml-2 ${isDark ? 'text-amber-200/80' : 'text-slate-600'}`}>
+                          ({selectedSeat.is_sofa ? '🛋️ Luxury Sofa' : (selectedSeat.seat_type === 'TABLE' || selectedSeat.seatCode.startsWith('T')) ? '🪑 Collaborative Table' : '💻 Focus Desk'}
+                          {selectedSeat.has_power_socket ? ' • ⚡ Socket' : ''})
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-slate-400 font-medium text-base">Select an available desk from the map above</span>
+                    )}
+                  </span>
+                </div>
+                
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2">
+                  <span className="font-bold text-amber-500">
+                    📅 {bookingDates[bookingDateOffset]?.day}, {bookingDates[bookingDateOffset]?.formatted} • {getSelectedSlotInfo().timing}
+                  </span>
+                  <span>•</span>
+                  {isInstitute ? (
+                    <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                      FREE Academic Study Access (@{library?.allowed_email_domain || 'iitbhilai.ac.in'})
+                    </span>
+                  ) : (
+                    <span>₹{activeShift?.monthly_price || 800} / month • {getSelectedSlotInfo().slotName}</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <button
+                  disabled={!selectedSeat || checkoutLoading}
+                  onClick={handleCheckout}
+                  className={`px-8 py-3.5 rounded-2xl font-black text-sm sm:text-base transition-all shadow-xl flex items-center justify-center gap-2 ${
+                    !selectedSeat
+                      ? isDark
+                        ? 'bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed'
+                        : 'bg-slate-200 text-slate-400 border border-slate-300 cursor-not-allowed'
+                      : isDark
+                      ? 'bg-gradient-to-r from-amber-400 via-amber-300 to-amber-500 hover:from-amber-300 hover:to-amber-400 text-slate-950 hover:scale-105 shadow-amber-400/20 cursor-pointer'
+                      : 'bg-[#ffdb4d] hover:bg-[#f59e0b] text-slate-950 hover:scale-105 shadow-amber-500/30 cursor-pointer'
+                  }`}
+                >
+                  {checkoutLoading ? (
+                    <>
+                      <span className="animate-spin text-base">⏳</span>
+                      <span>Reserving Seat Live...</span>
+                    </>
+                  ) : isInstitute ? (
+                    <>
+                      <span>Reserve Free Institute Seat</span>
+                      <span>→</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Continue to Confirmation</span>
+                      <span>→</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -2417,57 +3221,6 @@ export default function LibraryDetailPage() {
           </div>
         </div>
       )}
-      {/* ── STICKY BOTTOM BOOKING BAR ── */}
-      <div className="fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-[#0c1220] border-t border-slate-200 dark:border-slate-800 shadow-2xl shadow-slate-900/20 px-4 py-4">
-        <div className="max-w-2xl mx-auto flex items-center gap-4">
-          <div className="flex-1 min-w-0">
-            <div className="flex items-baseline gap-1">
-              <span className="text-2xl font-black text-slate-900 dark:text-white">
-                {library?.isFree ? 'FREE' : activeShift ? `₹${activeShift.daily_price}` : '₹300'}
-              </span>
-              {!library?.isFree && <span className="text-xs text-slate-400 font-medium">per shift</span>}
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-              {activeShift?.shift_name || 'Morning Shift'} &bull; {activeShift ? `${formatTime(activeShift.start_time)} – ${formatTime(activeShift.end_time)}` : '6:00 AM – 12:00 PM'}
-            </p>
-            {selectedSeat && (
-              <p className="text-xs font-bold text-violet-600 dark:text-violet-400 mt-0.5 flex items-center gap-1">
-                <span>🪑</span> Seat {selectedSeat.seatCode} selected
-                <button
-                  onClick={() => setSelectedSeat(null)}
-                  className="ml-1 text-slate-400 hover:text-rose-500 transition text-[10px] font-normal cursor-pointer"
-                >
-                  Change
-                </button>
-              </p>
-            )}
-            {!selectedSeat && (
-              <button
-                onClick={() => document.querySelector('.seat-grid-section')?.scrollIntoView({ behavior: 'smooth' })}
-                className="text-xs text-indigo-500 font-bold mt-0.5 hover:underline"
-              >
-                View Details &rsaquo;
-              </button>
-            )}
-          </div>
-          <button
-            id="book-seat-btn"
-            type="button"
-            onClick={() => handleCheckout()}
-            disabled={checkoutLoading}
-            className="shrink-0 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-violet-600 via-indigo-600 to-blue-600 hover:from-violet-500 hover:to-blue-500 text-white font-extrabold text-sm shadow-lg shadow-violet-500/30 transition-all disabled:opacity-60 cursor-pointer flex items-center gap-2"
-          >
-            {checkoutLoading ? (
-              <span className="flex items-center gap-1.5"><span className="animate-spin">⏳</span> Booking...</span>
-            ) : (
-              <>Book a Seat <span className="text-base">→</span></>
-            )}
-          </button>
-        </div>
-        {checkoutError && (
-          <p className="max-w-2xl mx-auto text-xs text-rose-500 font-semibold mt-2 text-center">{checkoutError}</p>
-        )}
-      </div>
     </div>
   );
 }
