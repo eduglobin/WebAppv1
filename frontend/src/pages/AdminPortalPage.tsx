@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import axios from 'axios';
+import AdminMonitoringCenter from '../components/AdminMonitoringCenter';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
 
@@ -120,6 +122,14 @@ interface OversightLibrary {
   occupied_seats: number;
   total_seats: number;
   open_complaints: number;
+  library_category?: string;
+  live_in_use?: number;
+  live_booked_now?: number;
+  upcoming_3d?: number;
+  overstay_count?: number;
+  no_show_count?: number;
+  waiting_queue_count?: number;
+  verified_students_count?: number;
 }
 
 interface StaffAccount {
@@ -149,7 +159,7 @@ export default function AdminPortalPage() {
   } | null>(null);
 
   // Admin Portal Navigation Tabs
-  const [activeMenuTab, setActiveMenuTab] = useState<'OVERVIEW' | 'APPROVALS' | 'PRICE_CHANGES' | 'DISPUTES' | 'SUPPORT_TICKETS' | 'OVERSIGHT' | 'STAFF'>('OVERVIEW');
+  const [activeMenuTab, setActiveMenuTab] = useState<'OVERVIEW' | 'MONITORING' | 'APPROVALS' | 'PRICE_CHANGES' | 'DISPUTES' | 'SUPPORT_TICKETS' | 'OVERSIGHT' | 'STAFF'>('OVERVIEW');
   const [adminSidebarOpen, setAdminSidebarOpen] = useState(false);
 
   // Shared status controls
@@ -181,6 +191,12 @@ export default function AdminPortalPage() {
   const [oversightLibs, setOversightLibs] = useState<OversightLibrary[]>([]);
   const [fetchingOversight, setFetchingOversight] = useState(false);
   const [suspendReason, setSuspendReason] = useState<Record<string, string>>({});
+  const [selectedQueueLib, setSelectedQueueLib] = useState<OversightLibrary | null>(null);
+  const [libQueueEntries, setLibQueueEntries] = useState<any[]>([]);
+  const [fetchingQueue, setFetchingQueue] = useState(false);
+  const [selectedDrilldownLib, setSelectedDrilldownLib] = useState<OversightLibrary | null>(null);
+  const [drilldownData, setDrilldownData] = useState<any>(null);
+  const [fetchingDrilldown, setFetchingDrilldown] = useState(false);
 
   const [staffAccounts, setStaffAccounts] = useState<StaffAccount[]>([]);
   const [fetchingStaff, setFetchingStaff] = useState(false);
@@ -217,38 +233,44 @@ export default function AdminPortalPage() {
     checkSession();
   }, []);
 
-  // Login handler with auto-bootstrap and profile provisioning
+  // Login handler with Supabase Auth and server role verification
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setLoading(true);
     try {
-      // 1. First trigger backend bootstrap-admin to ensure Supabase user exists & is email-confirmed
-      try {
-        await axios.post(`${API_BASE}/api/v1/auth/bootstrap-admin`, { email, password });
-      } catch (bootErr) {
-        console.warn('Bootstrap admin attempt warning:', bootErr);
+      const { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
+      if (signInErr || !signInData?.session?.access_token) {
+        setError(signInErr?.message || 'Invalid admin credentials.');
+        return;
       }
 
-      // 2. Sign in via Supabase Auth or fallback for local dev testing
-      let token = '';
-      let userId = '';
-      let userEmail = email;
+      const token = signInData.session.access_token;
+      const userId = signInData.session.user.id;
+      const userEmail = signInData.session.user.email || email;
 
-      const { data: signInData } = await supabase.auth.signInWithPassword({ email, password });
-      if (signInData?.session?.access_token) {
-        token = signInData.session.access_token;
-        userId = signInData.session.user.id;
-        userEmail = signInData.session.user.email || email;
-      } else {
-        // Local Dev test-token fallback
-        userId = 'admin-id-' + Date.now();
-        token = `test-token:${userId}:${email}:SUPER_ADMIN`;
+      // Verify SUPER_ADMIN role via backend /api/v1/me
+      let verifiedRole = (signInData.session.user?.app_metadata?.role || '').toString().toUpperCase();
+      try {
+        const meRes = await axios.get(`${API_BASE}/api/v1/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (meRes.data?.data?.role) {
+          verifiedRole = meRes.data.data.role.toString().toUpperCase();
+        }
+      } catch (meErr) {
+        console.warn('Admin role verification check warning:', meErr);
+      }
+
+      if (!ADMIN_ROLES.includes(verifiedRole)) {
+        await supabase.auth.signOut();
+        setError('Access restricted: SUPER_ADMIN privileges are required for this portal.');
+        return;
       }
 
       setSuccess({
         email: userEmail,
-        role: 'SUPER_ADMIN',
+        role: verifiedRole,
         id: userId,
         token: token,
       });
@@ -381,6 +403,50 @@ export default function AdminPortalPage() {
     }
   };
 
+  const fetchLibraryQueue = async (lib: OversightLibrary, tokenOverride?: string) => {
+    const token = tokenOverride || success?.token;
+    if (!token) return;
+    setSelectedQueueLib(lib);
+    setFetchingQueue(true);
+    try {
+      const res = await axios.get(`${API_BASE}/api/v1/partner/libraries/${lib.id}/queue`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.data?.success && Array.isArray(res.data.data)) {
+        setLibQueueEntries(res.data.data);
+      } else {
+        setLibQueueEntries([]);
+      }
+    } catch (err) {
+      console.error('Failed to fetch library waiting queue:', err);
+      setLibQueueEntries([]);
+    } finally {
+      setFetchingQueue(false);
+    }
+  };
+
+  const fetchLibraryDrilldown = async (lib: OversightLibrary, tokenOverride?: string) => {
+    const token = tokenOverride || success?.token;
+    if (!token) return;
+    setSelectedDrilldownLib(lib);
+    setFetchingDrilldown(true);
+    try {
+      const res = await axios.get(`${API_BASE}/api/v1/admin/monitoring/libraries/${lib.id}/drilldown`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.data?.success) {
+        setDrilldownData(res.data.data);
+      } else {
+        setDrilldownData(null);
+      }
+    } catch (err) {
+      console.error('Failed to fetch library drilldown:', err);
+      setDrilldownData(null);
+    } finally {
+      setFetchingDrilldown(false);
+    }
+  };
+
   const fetchStaff = async (token: string) => {
     setFetchingStaff(true);
     try {
@@ -415,7 +481,7 @@ export default function AdminPortalPage() {
       fetchDisputes(success.token);
     } else if (activeMenuTab === 'SUPPORT_TICKETS') {
       fetchSupportTickets(success.token);
-    } else if (activeMenuTab === 'OVERSIGHT') {
+    } else if (activeMenuTab === 'OVERSIGHT' || activeMenuTab === 'MONITORING') {
       fetchOversight(success.token);
     } else if (activeMenuTab === 'STAFF') {
       fetchStaff(success.token);
@@ -733,6 +799,7 @@ export default function AdminPortalPage() {
               <nav className="px-3 space-y-1 text-xs">
                 {[
                   { id: 'OVERVIEW', label: 'Overview', icon: '🏠' },
+                  { id: 'MONITORING', label: 'Monitoring', icon: '🛡️' },
                   { id: 'APPROVALS', label: 'Approvals', icon: '📋', count: metrics?.pendingApprovals },
                   { id: 'PRICE_CHANGES', label: 'Price Changes', icon: '🏷️', count: metrics?.pendingPriceChanges },
                   { id: 'DISPUTES', label: 'Disputes', icon: '⚖️', count: metrics?.escalatedDisputes },
@@ -771,6 +838,16 @@ export default function AdminPortalPage() {
 
                 <div className="border-t border-slate-800/80 my-3" />
 
+                <Link
+                  to="/tracking"
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-indigo-300 bg-indigo-950/30 border border-indigo-800/40 hover:bg-indigo-900/50 hover:text-white transition font-bold"
+                >
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm">📈</span>
+                    <span>Fairness &amp; Surge</span>
+                  </div>
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                </Link>
                 <button
                   onClick={() => setActiveMenuTab('OVERVIEW')}
                   className="w-full flex items-center gap-3 px-3.5 py-2 rounded-xl text-slate-400 hover:bg-slate-800/60 hover:text-white transition font-medium"
@@ -825,7 +902,7 @@ export default function AdminPortalPage() {
 
               <div className="flex items-center gap-4 text-xs">
                 <span className="hidden sm:inline-block text-slate-400 font-mono text-[11px]">
-                  Tue, 7 Oct 2025 01:25 PM 📅
+                  {new Date().toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} 📅
                 </span>
                 <div className="relative">
                   <button className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-slate-400 hover:text-white relative">
@@ -876,10 +953,10 @@ export default function AdminPortalPage() {
                     <span className="p-2 rounded-xl bg-rose-500/10 text-rose-400 text-lg">🏛️</span>
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-black text-white">{metrics?.totalActiveLibraries ?? 524}</span>
-                    <span className="text-xs font-bold text-emerald-400">↑ +12%</span>
+                    <span className="text-2xl font-black text-white">{metrics ? metrics.totalActiveLibraries : '—'}</span>
+                    <span className="text-xs font-bold text-emerald-400">Live</span>
                   </div>
-                  <p className="text-[11px] text-slate-500">+26 this month</p>
+                  <p className="text-[11px] text-slate-500">Approved &amp; published</p>
                 </div>
 
                 <div className="p-4 rounded-2xl bg-[#0d0f17] border border-slate-800/80 space-y-2 shadow-sm">
@@ -888,10 +965,10 @@ export default function AdminPortalPage() {
                     <span className="p-2 rounded-xl bg-blue-500/10 text-blue-400 text-lg">👤</span>
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-black text-white">{metrics?.totalActiveStudents?.toLocaleString() ?? '12,428'}</span>
-                    <span className="text-xs font-bold text-emerald-400">↑ +18%</span>
+                    <span className="text-2xl font-black text-white">{metrics ? metrics.totalActiveStudents.toLocaleString() : '—'}</span>
+                    <span className="text-xs font-bold text-emerald-400">Live</span>
                   </div>
-                  <p className="text-[11px] text-slate-500">+1,892 this month</p>
+                  <p className="text-[11px] text-slate-500">Active registered students</p>
                 </div>
 
                 <div
@@ -903,8 +980,7 @@ export default function AdminPortalPage() {
                     <span className="p-2 rounded-xl bg-amber-500/10 text-amber-400 text-lg">⏱️</span>
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-black text-white">{metrics?.pendingApprovals ?? 12}</span>
-                    <span className="text-xs font-bold text-rose-400">↑ +4</span>
+                    <span className="text-2xl font-black text-white">{metrics ? metrics.pendingApprovals : '—'}</span>
                   </div>
                   <p className="text-[11px] text-amber-400 font-semibold">Requires review</p>
                 </div>
@@ -918,10 +994,9 @@ export default function AdminPortalPage() {
                     <span className="p-2 rounded-xl bg-rose-500/10 text-rose-400 text-lg">💳</span>
                   </div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-2xl font-black text-white">{metrics?.pendingPriceChanges ?? 8}</span>
-                    <span className="text-xs font-bold text-rose-400">↑ +3</span>
+                    <span className="text-2xl font-black text-white">{metrics ? metrics.pendingPriceChanges : '—'}</span>
                   </div>
-                  <p className="text-[11px] text-rose-400 font-semibold">Exceeding policy</p>
+                  <p className="text-[11px] text-rose-400 font-semibold">Policy review queue</p>
                 </div>
               </div>
 
@@ -929,6 +1004,7 @@ export default function AdminPortalPage() {
               <div className="flex overflow-x-auto whitespace-nowrap gap-2 bg-[#0d0f17] p-1.5 rounded-2xl border border-slate-800/80 text-xs font-bold">
                 {[
                   { id: 'OVERVIEW', label: 'Overview', icon: '🏠' },
+                  { id: 'MONITORING', label: 'Monitoring', icon: '🛡️' },
                   { id: 'APPROVALS', label: 'Approvals', icon: '📋' },
                   { id: 'PRICE_CHANGES', label: 'Price Changes', icon: '🏷️' },
                   { id: 'DISPUTES', label: 'Disputes', icon: '⚖️' },
@@ -1824,6 +1900,31 @@ export default function AdminPortalPage() {
                             <td className="px-5 py-4 font-mono">
                               <span className="font-bold text-slate-200">{lib.occupied_seats}</span> / {lib.total_seats} Desks
                               <span className="block text-xxs text-slate-500 mt-0.5">({occupancyRate}% Load)</span>
+                              <div className="flex flex-wrap gap-1.5 mt-2">
+                                <span className="px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-800/70 text-emerald-300 text-[10px] font-bold">
+                                  In Use: {lib.live_in_use ?? 0}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-amber-950/70 border border-amber-800/70 text-amber-300 text-[10px] font-bold">
+                                  Booked: {lib.live_booked_now ?? 0}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300 text-[10px] font-bold">
+                                  3D: {lib.upcoming_3d ?? 0}
+                                </span>
+                                {(lib.overstay_count ?? 0) > 0 && (
+                                  <span className="px-1.5 py-0.5 rounded bg-rose-950 border border-rose-700 text-rose-300 text-[10px] font-bold">
+                                    Overstays: {lib.overstay_count}
+                                  </span>
+                                )}
+                                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400 text-[10px]">
+                                  No-Show: {lib.no_show_count ?? 0}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-[#ffdb4d] text-[10px] font-bold">
+                                  Queue: {lib.waiting_queue_count ?? 0}
+                                </span>
+                                <span className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 text-[10px]">
+                                  Verified: {lib.verified_students_count ?? 0}
+                                </span>
+                              </div>
                             </td>
                             <td className="px-5 py-4 text-red-400 font-bold">{lib.open_complaints} unresolved</td>
                             <td className="px-5 py-4">
@@ -1838,15 +1939,30 @@ export default function AdminPortalPage() {
                               </span>
                             </td>
                             <td className="px-5 py-4 text-right space-y-3">
-                              {isSuspended ? (
+                              <div className="flex justify-end gap-2">
                                 <button
-                                  onClick={() => handleUnsuspendLibrary(lib.id)}
-                                  disabled={isWorking}
-                                  className="px-3.5 py-2 rounded bg-emerald-800 text-emerald-300 border border-emerald-800 hover:bg-emerald-900 font-bold transition-all text-xxs uppercase disabled:opacity-50 cursor-pointer"
+                                  onClick={() => fetchLibraryDrilldown(lib)}
+                                  className="px-3.5 py-1.5 rounded bg-[#ffdb4d]/15 border border-[#ffdb4d]/40 text-[#ffdb4d] hover:bg-[#ffdb4d]/25 font-bold transition-all text-xxs uppercase cursor-pointer"
                                 >
-                                  Reinstate Property
+                                  📊 Drilldown
                                 </button>
-                              ) : (
+                                <button
+                                  onClick={() => fetchLibraryQueue(lib)}
+                                  className="px-3.5 py-1.5 rounded bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 font-bold transition-all text-xxs uppercase cursor-pointer"
+                                >
+                                  ⏳ Waiting Queue
+                                </button>
+                                {isSuspended && (
+                                  <button
+                                    onClick={() => handleUnsuspendLibrary(lib.id)}
+                                    disabled={isWorking}
+                                    className="px-3.5 py-2 rounded bg-emerald-800 text-emerald-300 border border-emerald-800 hover:bg-emerald-900 font-bold transition-all text-xxs uppercase disabled:opacity-50 cursor-pointer"
+                                  >
+                                    Reinstate Property
+                                  </button>
+                                )}
+                              </div>
+                              {!isSuspended && (
                                 <div className="space-y-2">
                                   <div className="flex justify-end gap-2">
                                     <button
@@ -1876,7 +1992,228 @@ export default function AdminPortalPage() {
                   </table>
                 </div>
               )}
+
+              {selectedQueueLib && (
+                <div className="border-t border-slate-800 bg-slate-950/70 p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-xs font-bold text-[#ffdb4d] uppercase tracking-widest">
+                        ⏳ Live Waiting Queue — {selectedQueueLib.name} ({libQueueEntries.length} Waiting)
+                      </h3>
+                      <p className="text-xxs text-slate-400 mt-0.5 font-mono">
+                        FIFO queue of students waiting for a seat to open or checking an offer
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => fetchLibraryQueue(selectedQueueLib)}
+                        disabled={fetchingQueue}
+                        className="px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-amber-300 hover:border-amber-500 text-xxs font-bold uppercase cursor-pointer disabled:opacity-50"
+                      >
+                        {fetchingQueue ? 'Refreshing...' : '🔄 Refresh'}
+                      </button>
+                      <button
+                        onClick={() => setSelectedQueueLib(null)}
+                        className="px-3 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-white text-xxs font-bold uppercase cursor-pointer"
+                      >
+                        Close ✕
+                      </button>
+                    </div>
+                  </div>
+
+                  {fetchingQueue ? (
+                    <div className="py-8 text-center text-xs text-slate-400 font-mono">Loading queue entries...</div>
+                  ) : libQueueEntries.length === 0 ? (
+                    <div className="py-6 text-center rounded border border-slate-800/80 bg-[#0e0e15] text-xs text-slate-400">
+                      No students are currently waiting in queue for {selectedQueueLib.name}.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto rounded border border-slate-800">
+                      <table className="w-full text-left text-xs font-mono">
+                        <thead>
+                          <tr className="bg-slate-900/90 border-b border-slate-800 text-slate-400 text-xxs uppercase">
+                            <th className="px-4 py-2.5">Pos</th>
+                            <th className="px-4 py-2.5">Student</th>
+                            <th className="px-4 py-2.5">ID / Email</th>
+                            <th className="px-4 py-2.5">Phone</th>
+                            <th className="px-4 py-2.5">Pref / Duration</th>
+                            <th className="px-4 py-2.5">Status</th>
+                            <th className="px-4 py-2.5">Joined At</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {libQueueEntries.map((q: any, idx: number) => (
+                            <tr key={q.id} className="border-b border-slate-800/60 hover:bg-slate-900/30">
+                              <td className="px-4 py-2.5 font-bold text-[#ffdb4d]">#{idx + 1}</td>
+                              <td className="px-4 py-2.5 font-bold text-white">{q.student_name || 'Student'}</td>
+                              <td className="px-4 py-2.5 text-slate-300">
+                                {q.college_id_number || '—'}
+                                {q.college_email && <span className="block text-xxs text-slate-500">{q.college_email}</span>}
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-300">{q.phone || '—'}</td>
+                              <td className="px-4 py-2.5 text-slate-300">
+                                {q.seat_preference || 'ANY'} • {q.requested_duration_minutes || 60}m
+                              </td>
+                              <td className="px-4 py-2.5">
+                                <span className={`px-2 py-0.5 rounded text-xxs font-bold ${
+                                  q.status === 'OFFERED'
+                                    ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                                    : 'bg-amber-950 text-amber-300 border border-amber-800'
+                                }`}>
+                                  {q.status === 'OFFERED' ? `OFFERED (${q.offered_seat_code || 'SEAT'})` : q.status}
+                                </span>
+                              </td>
+                              <td className="px-4 py-2.5 text-slate-400">
+                                {q.created_at ? new Date(q.created_at).toLocaleString() : '—'}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {selectedDrilldownLib && (
+                <div className="border-t border-slate-800 bg-slate-950/80 p-5 space-y-5">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-xs font-bold text-[#ffdb4d] uppercase tracking-widest">
+                        📊 Library Telemetry Drilldown — {selectedDrilldownLib.name}
+                      </h3>
+                      <p className="text-xxs text-slate-400 mt-0.5 font-mono">
+                        Active & upcoming bookings, recent gate scans, and assigned staff
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => fetchLibraryDrilldown(selectedDrilldownLib)}
+                        disabled={fetchingDrilldown}
+                        className="px-3 py-1.5 rounded bg-slate-900 border border-slate-700 text-[#ffdb4d] hover:border-[#ffdb4d] text-xxs font-bold uppercase cursor-pointer disabled:opacity-50"
+                      >
+                        {fetchingDrilldown ? 'Refreshing...' : '🔄 Refresh'}
+                      </button>
+                      <button
+                        onClick={() => setSelectedDrilldownLib(null)}
+                        className="px-3 py-1.5 rounded bg-slate-900 border border-slate-800 text-slate-400 hover:text-white text-xxs font-bold uppercase cursor-pointer"
+                      >
+                        Close ✕
+                      </button>
+                    </div>
+                  </div>
+
+                  {fetchingDrilldown ? (
+                    <div className="py-8 text-center text-xs text-slate-400 font-mono">Loading library telemetry...</div>
+                  ) : !drilldownData ? (
+                    <div className="py-6 text-center rounded border border-slate-800 bg-[#0e0e15] text-xs text-slate-400">
+                      Unable to load drilldown data.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                      {/* Active & Upcoming Bookings */}
+                      <div className="lg:col-span-2 bg-[#0e0e15] border border-slate-800 rounded-lg p-4 space-y-3">
+                        <h4 className="text-xxs font-bold text-slate-300 uppercase tracking-wider">
+                          Active & Upcoming Bookings ({(drilldownData.activeAndUpcomingBookings || []).length})
+                        </h4>
+                        {(drilldownData.activeAndUpcomingBookings || []).length === 0 ? (
+                          <p className="text-xs text-slate-500 font-mono">No active or upcoming bookings.</p>
+                        ) : (
+                          <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                            <table className="w-full text-left text-xxs font-mono">
+                              <thead>
+                                <tr className="border-b border-slate-800 text-slate-500 uppercase">
+                                  <th className="py-2 pr-3">Seat</th>
+                                  <th className="py-2 pr-3">Student</th>
+                                  <th className="py-2 pr-3">Status</th>
+                                  <th className="py-2">Window</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(drilldownData.activeAndUpcomingBookings || []).map((b: any) => (
+                                  <tr key={b.id} className="border-b border-slate-800/50">
+                                    <td className="py-2 pr-3 font-bold text-[#ffdb4d]">{b.seat_code || '—'}</td>
+                                    <td className="py-2 pr-3 text-white">
+                                      {b.student_name || 'Student'}
+                                      {b.college_id_number && <span className="block text-slate-500">{b.college_id_number}</span>}
+                                    </td>
+                                    <td className="py-2 pr-3">
+                                      <span className={`px-1.5 py-0.5 rounded font-bold ${
+                                        b.is_overstay
+                                          ? 'bg-rose-950 text-rose-300 border border-rose-700'
+                                          : b.status === 'IN_USE'
+                                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-800'
+                                          : 'bg-amber-950 text-amber-300 border border-amber-800'
+                                      }`}>
+                                        {b.is_overstay ? 'OVERSTAY' : b.status}
+                                      </span>
+                                    </td>
+                                    <td className="py-2 text-slate-400">
+                                      {b.valid_from ? new Date(b.valid_from).toLocaleString() : '—'}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Assigned Staff & Recent Scans */}
+                      <div className="space-y-4">
+                        <div className="bg-[#0e0e15] border border-slate-800 rounded-lg p-4 space-y-2">
+                          <h4 className="text-xxs font-bold text-slate-300 uppercase tracking-wider">
+                            Assigned Staff ({(drilldownData.assignedStaff || []).length})
+                          </h4>
+                          {(drilldownData.assignedStaff || []).length === 0 ? (
+                            <p className="text-xxs text-slate-500 font-mono">No staff assigned.</p>
+                          ) : (
+                            <ul className="space-y-1.5 text-xxs font-mono">
+                              {(drilldownData.assignedStaff || []).map((st: any) => (
+                                <li key={st.id} className="flex justify-between items-center border-b border-slate-800/50 pb-1">
+                                  <span className="text-white font-bold">{st.full_name || 'Staff'}</span>
+                                  <span className="text-slate-400">{st.account_status}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        <div className="bg-[#0e0e15] border border-slate-800 rounded-lg p-4 space-y-2">
+                          <h4 className="text-xxs font-bold text-slate-300 uppercase tracking-wider">
+                            Recent Gate Scans ({(drilldownData.recentScans || []).length})
+                          </h4>
+                          {(drilldownData.recentScans || []).length === 0 ? (
+                            <p className="text-xxs text-slate-500 font-mono">No recent gate scans.</p>
+                          ) : (
+                            <ul className="space-y-1.5 text-xxs font-mono max-h-40 overflow-y-auto">
+                              {(drilldownData.recentScans || []).map((sc: any, idx: number) => (
+                                <li key={sc.id || idx} className="border-b border-slate-800/50 pb-1">
+                                  <div className="flex justify-between">
+                                    <span className={sc.scan_result === 'GRANTED' ? 'text-emerald-300 font-bold' : 'text-rose-300 font-bold'}>
+                                      {sc.scan_result || sc.action || 'SCAN'}
+                                    </span>
+                                    <span className="text-slate-500">
+                                      {sc.scanned_at ? new Date(sc.scanned_at).toLocaleTimeString() : '—'}
+                                    </span>
+                                  </div>
+                                  {sc.student_name && <span className="text-slate-400">{sc.student_name}</span>}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
+          )}
+
+          {/* MONITORING CENTER TAB */}
+          {activeMenuTab === 'MONITORING' && (
+            <AdminMonitoringCenter token={success.token} libraries={oversightLibs} />
           )}
 
           {/* 7. STAFF TAB */}
@@ -2118,8 +2455,8 @@ export default function AdminPortalPage() {
                 )}
               </button>
 
-              <p className="text-center text-slate-605 text-xxs pt-1">
-                Admin credentials are seeded at database migration start.
+              <p className="text-center text-slate-500 text-xs pt-2">
+                <Link to="/" className="hover:text-slate-300 transition-colors">← Back to EduGlobin Home</Link>
               </p>
             </form>
           </div>
