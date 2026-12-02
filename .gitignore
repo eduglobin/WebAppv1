@@ -14,7 +14,9 @@ backend/src/main/resources/application-secrets.yml
 # ──────────────────────────────────────────
 backend/build/
 backend/.gradle/
+backend/bin/
 backend/out/
+.gradle-cache/
 *.class
 *.jar
 *.war
@@ -22,6 +24,7 @@ backend/out/
 *.nar
 *.zip
 *.tar.gz
+*.tar.xz
 hs_err_pid*
 
 # ──────────────────────────────────────────
@@ -57,10 +60,14 @@ Thumbs.db
 desktop.ini
 
 # ──────────────────────────────────────────
-# Logs
+# Logs & Scratch / TeX temp
 # ──────────────────────────────────────────
 *.log
 logs/
+scratch/
+*.aux
+*.toc
+*.out
 
 !backend/gradle/wrapper/gradle-wrapper.jar
 Npgsql
