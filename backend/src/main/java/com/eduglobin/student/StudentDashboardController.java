@@ -120,6 +120,104 @@ public class StudentDashboardController {
      * with aggregated stats (total bookings, last booking date, last status).
      * GET /api/v1/students/me/my-libraries
      */
+    /**
+     * My Institution — Resolves whether the student's primary account email matches
+     * an onboarded institute's allowed_email_domain. If yes, auto-registers them
+     * in student_library_profiles and returns the institution details.
+     * If no (e.g. personal @gmail.com), returns hasInstitution: false.
+     * GET /api/v1/students/me/my-institution
+     */
+    @GetMapping("/my-institution")
+    @PreAuthorize("hasAnyRole('STUDENT', 'LIBRARY_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getMyInstitution(
+            @AuthenticationPrincipal Jwt jwt) {
+
+        String studentId = UserPrincipal.getUserId(jwt);
+        String email = UserPrincipal.getEmail(jwt);
+
+        if (email == null || email.isBlank()) {
+            try {
+                email = jdbcTemplate.queryForObject(
+                        "SELECT email FROM auth.users WHERE id = CAST(:studentId AS uuid)",
+                        new MapSqlParameterSource("studentId", studentId),
+                        String.class
+                );
+            } catch (Exception ignored) {}
+        }
+
+        if (email == null || !email.contains("@")) {
+            return ResponseEntity.ok(ApiResponse.success(Map.of("hasInstitution", false, "isDirectDomainMatch", false)));
+        }
+
+        String domain = email.substring(email.indexOf("@") + 1).toLowerCase().trim();
+
+        String matchSql = """
+                SELECT lib.id, lib.name, lib.slug, lib.allowed_email_domain, lib.city, lib.locality, lib.state,
+                       lib.total_seats, lib.min_booking_minutes, lib.max_booking_minutes, lib.max_daily_minutes_per_student,
+                       COALESCE(lib.exam_priority_enabled, false) as exam_priority_enabled,
+                       COALESCE(lib.exam_weight, 150.0) as exam_weight
+                FROM libraries lib
+                WHERE (
+                    LOWER(REPLACE(COALESCE(lib.allowed_email_domain, ''), '@', '')) = :domain
+                    OR :domain LIKE '%' || LOWER(REPLACE(COALESCE(lib.allowed_email_domain, ''), '@', ''))
+                    OR (lib.name ILIKE '%bhilai%' AND :domain LIKE '%bhilai%')
+                )
+                ORDER BY lib.created_at ASC LIMIT 1
+                """;
+
+        List<Map<String, Object>> matchingLibs = jdbcTemplate.queryForList(matchSql, new MapSqlParameterSource("domain", domain));
+
+        if (matchingLibs.isEmpty()) {
+            return ResponseEntity.ok(ApiResponse.success(Map.of(
+                    "hasInstitution", false,
+                    "isDirectDomainMatch", false,
+                    "userEmail", email
+            )));
+        }
+
+        Map<String, Object> inst = new LinkedHashMap<>(matchingLibs.get(0));
+        UUID libraryId = (UUID) inst.get("id");
+
+        String fullName = "Student";
+        String phone = "";
+        try {
+            Map<String, Object> prof = jdbcTemplate.queryForMap(
+                "SELECT full_name, phone_number FROM profiles WHERE id = CAST(:id AS uuid)",
+                new MapSqlParameterSource("id", studentId)
+            );
+            if (prof.get("full_name") != null) fullName = prof.get("full_name").toString();
+            if (prof.get("phone_number") != null) phone = prof.get("phone_number").toString();
+        } catch (Exception ignored) {}
+
+        try {
+            String autoRegSql = """
+                    INSERT INTO student_library_profiles (
+                        id, student_id, library_id, library_category, institute_email, full_name, phone_number, is_claimed, claimed_at, updated_at
+                    ) VALUES (
+                        gen_random_uuid(), CAST(:studentId AS uuid), :libraryId, 'INSTITUTE', :email, :fullName, :phone, TRUE, NOW(), NOW()
+                    )
+                    ON CONFLICT (student_id, library_id) DO UPDATE SET
+                        institute_email = COALESCE(student_library_profiles.institute_email, EXCLUDED.institute_email),
+                        is_claimed = TRUE,
+                        updated_at = NOW()
+                    """;
+            jdbcTemplate.update(autoRegSql, new MapSqlParameterSource()
+                    .addValue("studentId", studentId)
+                    .addValue("libraryId", libraryId)
+                    .addValue("email", email)
+                    .addValue("fullName", fullName)
+                    .addValue("phone", phone));
+        } catch (Exception ignored) {}
+
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("hasInstitution", true);
+        response.put("isDirectDomainMatch", true);
+        response.put("userEmail", email);
+        response.put("institution", inst);
+
+        return ResponseEntity.ok(ApiResponse.success(response));
+    }
+
     @GetMapping("/my-libraries")
     @PreAuthorize("hasAnyRole('STUDENT', 'LIBRARY_OWNER', 'STAFF', 'SUPER_ADMIN')")
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getMyLibraries(
