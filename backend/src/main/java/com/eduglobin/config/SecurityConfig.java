@@ -75,7 +75,9 @@ public class SecurityConfig {
                                 "/api/v1/location/search",
                                 "/api/v1/locations/search",
                                 "/api/v1/auth/check-email",
-                                "/api/v1/auth/register")
+                                "/api/v1/auth/register",
+                                "/api/v1/analytics/**",
+                                "/api/v1/bookings/**")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/community/threads", "/api/v1/community/threads/**").permitAll()
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
@@ -310,8 +312,7 @@ public class SecurityConfig {
     @Bean
     public CorsConfigurationSource corsConfigurationSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
-        config.setAllowedOrigins(allowedOrigins);
+        config.setAllowedOriginPatterns(List.of("*"));
         config.setAllowedMethods(Arrays.asList("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);
