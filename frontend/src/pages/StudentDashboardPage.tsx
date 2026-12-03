@@ -33,6 +33,7 @@ interface StudentBooking {
   stepped_out_at?: string;
   stepped_out_reason?: string;
   max_away_minutes?: number;
+  temp_out_return_code?: string;
   reduced_by_minutes?: number;
 }
 
@@ -186,6 +187,7 @@ export default function StudentDashboardPage() {
   const [topupBooking, setTopupBooking] = useState<StudentBooking | null>(null);
   const [topupMinutes, setTopupMinutes] = useState<number>(60);
   const [topupAlternatives, setTopupAlternatives] = useState<any | null>(null);
+  const [extendOptions, setExtendOptions] = useState<any | null>(null);
   const [selectedAltSeatId, setSelectedAltSeatId] = useState<string | null>(null);
 
   // Complaints / Support State
@@ -256,9 +258,12 @@ export default function StudentDashboardPage() {
         setTopupAlternatives(null);
       }
       if (extRes.status === 'fulfilled' && extRes.value.data?.success && extRes.value.data.data) {
+        setExtendOptions(extRes.value.data.data);
         if (extRes.value.data.data.recommendedExtensionMinutes) {
           setTopupMinutes(extRes.value.data.data.recommendedExtensionMinutes);
         }
+      } else {
+        setExtendOptions(null);
       }
     } catch {
       setTopupAlternatives(null);
@@ -333,7 +338,8 @@ export default function StudentDashboardPage() {
         maxAwayMinutes: 45
       });
       if (data?.success) {
-        alert(`⚠️ Temporary out marked (${tempOutReason}). Please return within 45 minutes to prevent seat release.`);
+        const code = data?.data?.returnCode ? `\n\n🔑 4-Digit Step-In Code: ${data.data.returnCode}\nPresent this code at the library desk/gate when you return.` : '';
+        alert(`⚠️ Temporary out marked (${tempOutReason}). Please return within 45 minutes to prevent seat release.${code}`);
         setShowTempOutModal(false);
         fetchDashboard();
       } else {
@@ -715,7 +721,7 @@ export default function StudentDashboardPage() {
       <div className="flex flex-1 overflow-hidden">
         <StudentSidebar activeItemId={activeTab} isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
         <main className="flex-1 overflow-y-auto relative pb-24 md:pb-0">
-          <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+          <div className="w-full max-w-6xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
         
 
 
@@ -939,7 +945,7 @@ export default function StudentDashboardPage() {
                                 <span className="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
                                    100% Free Campus Pass
                                 </span>
-                                <span className="text-xs font-bold text-amber-500 font-mono">70 Seats</span>
+                                <span className="text-xs font-bold text-amber-500 font-mono">71 Seats</span>
                              </div>
                              <h3 className="font-extrabold text-gray-900 dark:text-white text-lg group-hover:text-[#d4af37] transition">Central Library - IIT Bhilai</h3>
                              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">📍 Kutelabhatha, Bhilai • Permanent Campus</p>
@@ -1292,9 +1298,10 @@ export default function StudentDashboardPage() {
                               ) : !isPast && !isCancelled && isCheckedIn ? (
                                 <>
                                   {isAway ? (
-                                    <button onClick={() => handleReturnBack(bookingId)} className="bg-emerald-500 hover:bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer">
-                                      ✅ I'm Back at Seat
-                                    </button>
+                                    <div className="bg-amber-500/15 border border-amber-500/40 text-amber-800 dark:text-amber-300 px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-3">
+                                      <span>🔑 Step-In Code: <strong className="text-base font-black tracking-widest text-amber-950 dark:text-[#ffdb4d]">{activeB.temp_out_return_code || '----'}</strong></span>
+                                      <span className="text-[11px] font-medium opacity-85">Show at library gate to check back in</span>
+                                    </div>
                                   ) : (
                                     <button onClick={() => { setActionBooking(activeB); setShowTempOutModal(true); }} className="bg-amber-100 hover:bg-amber-200 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold shadow-sm transition flex items-center gap-1.5 cursor-pointer">
                                       🚶 Step Out (Temp)
@@ -2039,30 +2046,57 @@ export default function StudentDashboardPage() {
               <div className="p-3.5 rounded-2xl bg-violet-500/10 border border-violet-500/20 text-xs text-violet-700 dark:text-violet-300">
                 <span>⏱️ Current Session End: <strong>{new Date(topupBooking.valid_until).toLocaleTimeString()}</strong></span>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                  Policy ceiling: Maximum 6 hours (360 minutes) total session duration.
+                  Available extend ceiling: <strong>{extendOptions?.maxExtendMinutes ?? 240} min</strong> (max 240m / 6h total cap)
+                  {extendOptions?.nextBookingStartsAt && (
+                    <span className="block text-amber-600 dark:text-amber-400 font-semibold mt-0.5">
+                      Next booking starts at {new Date(extendOptions.nextBookingStartsAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                  )}
                 </p>
               </div>
 
               {/* Extension Duration Selector */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-2">
-                  Select Additional Duration:
+                  Select Additional Duration (up to {extendOptions?.maxExtendMinutes ?? 240} min):
                 </label>
-                <div className="grid grid-cols-3 gap-2.5">
-                  {[30, 60, 120].map((mins) => (
-                    <button
-                      key={mins}
-                      type="button"
-                      onClick={() => setTopupMinutes(mins)}
-                      className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition cursor-pointer ${
-                        topupMinutes === mins
-                          ? 'border-violet-600 bg-violet-600 text-white shadow-md shadow-violet-500/20'
-                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-violet-400'
-                      }`}
-                    >
-                      +{mins >= 60 ? `${mins / 60}h` : `${mins}m`} ({mins} min)
-                    </button>
-                  ))}
+                <div className="grid grid-cols-5 gap-2">
+                  {[30, 60, 120, 180, 240].map((mins) => {
+                    const maxAllowed = extendOptions?.maxExtendMinutes ?? 240;
+                    const disabled = mins > maxAllowed;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => setTopupMinutes(mins)}
+                        className={`py-2 px-2 rounded-xl border text-xs font-bold transition ${
+                          disabled
+                            ? 'opacity-35 cursor-not-allowed border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-400'
+                            : topupMinutes === mins
+                            ? 'border-violet-600 bg-violet-600 text-white shadow-md shadow-violet-500/20 cursor-pointer'
+                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-violet-400 cursor-pointer'
+                        }`}
+                      >
+                        +{mins >= 60 ? `${mins / 60}h` : `${mins}m`}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2.5 flex items-center gap-2">
+                  <span className="text-[11px] font-semibold text-slate-500">Custom (min):</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={extendOptions?.maxExtendMinutes ?? 240}
+                    value={topupMinutes}
+                    onChange={(e) => {
+                      const maxAllowed = extendOptions?.maxExtendMinutes ?? 240;
+                      const val = Math.max(1, Math.min(maxAllowed, Number(e.target.value) || 1));
+                      setTopupMinutes(val);
+                    }}
+                    className="w-24 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-white"
+                  />
                 </div>
               </div>
 
