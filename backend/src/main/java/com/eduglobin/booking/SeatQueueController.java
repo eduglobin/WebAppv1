@@ -117,4 +117,19 @@ public class SeatQueueController {
         List<Map<String, Object>> queue = seatQueueService.getLibraryQueueList(libraryId);
         return ResponseEntity.ok(ApiResponse.success(queue));
     }
+
+    /**
+     * Owner priority override for a waiting queue entry (preserves fairness order among non-overridden entries).
+     * POST /api/v1/partner/libraries/{libraryId}/queue/{queueId}/priority
+     */
+    @PostMapping("/partner/libraries/{libraryId}/queue/{queueId}/priority")
+    @PreAuthorize("hasAnyRole('LIBRARY_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updateQueuePriority(
+            @PathVariable UUID libraryId,
+            @PathVariable UUID queueId,
+            @RequestBody Map<String, Object> body) {
+        String direction = body.get("direction") != null ? body.get("direction").toString() : "UP";
+        Map<String, Object> res = seatQueueService.updateOwnerPriority(libraryId, queueId, direction);
+        return ResponseEntity.ok(ApiResponse.success(res));
+    }
 }

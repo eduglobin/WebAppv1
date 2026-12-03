@@ -302,15 +302,42 @@ public class SeatQueueService {
                 "COALESCE(NULLIF(p.full_name, ''), NULLIF(slp.full_name, ''), 'Student') AS student_name, " +
                 "COALESCE(NULLIF(p.phone, ''), NULLIF(slp.phone_number, ''), '-') AS phone, " +
                 "slp.institute_id_number AS college_id_number, slp.institute_email AS college_email, " +
-                "sq.seat_preference, sq.requested_duration_minutes, " +
+                "sq.seat_preference, sq.requested_duration_minutes, COALESCE(sq.owner_priority_boost, 0) AS owner_priority_boost, " +
                 "sq.status, sq.created_at, sq.offered_seat_id, sd.seat_code AS offered_seat_code, sq.offer_expires_at " +
                 "FROM seat_queue_entries sq " +
                 "LEFT JOIN profiles p ON sq.student_id = p.id " +
                 "LEFT JOIN student_library_profiles slp ON sq.student_id = slp.student_id AND sq.library_id = slp.library_id " +
                 "LEFT JOIN seat_desks sd ON sq.offered_seat_id = sd.id " +
                 "WHERE sq.library_id = :libId AND sq.status IN ('WAITING', 'OFFERED') " +
-                "ORDER BY sq.created_at ASC";
+                "ORDER BY COALESCE(sq.owner_priority_boost, 0) DESC, sq.created_at ASC";
         return jdbcTemplate.queryForList(sql, new MapSqlParameterSource("libId", libraryId));
+    }
+
+    @Transactional
+    public Map<String, Object> updateOwnerPriority(UUID libraryId, UUID queueId, String direction) {
+        String dir = direction != null ? direction.trim().toUpperCase() : "UP";
+        int delta = "UP".equals(dir) ? 1 : ("DOWN".equals(dir) ? -1 : 0);
+        if ("RESET".equals(dir)) {
+            jdbcTemplate.update(
+                    "UPDATE seat_queue_entries SET owner_priority_boost = 0 WHERE id = :id AND library_id = :libId",
+                    new MapSqlParameterSource("id", queueId).addValue("libId", libraryId)
+            );
+        } else {
+            jdbcTemplate.update(
+                    "UPDATE seat_queue_entries SET owner_priority_boost = COALESCE(owner_priority_boost, 0) + :delta WHERE id = :id AND library_id = :libId",
+                    new MapSqlParameterSource("delta", delta).addValue("id", queueId).addValue("libId", libraryId)
+            );
+        }
+        Integer updated = jdbcTemplate.queryForObject(
+                "SELECT COALESCE(owner_priority_boost, 0) FROM seat_queue_entries WHERE id = :id AND library_id = :libId",
+                new MapSqlParameterSource("id", queueId).addValue("libId", libraryId),
+                Integer.class
+        );
+        return Map.of(
+                "queueId", queueId,
+                "ownerPriorityBoost", updated != null ? updated : 0,
+                "message", "Queue priority updated."
+        );
     }
 
     private SeatQueueEntryDto fetchQueueEntryDto(UUID entryId) {

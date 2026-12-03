@@ -62,13 +62,32 @@ public class FairShareQueueService {
         // Sub-theme 6: Surge credits from student wallet
         int surgeCredits = getStudentSurgeCredits(entry.getStudentId());
 
+        // Owner priority override (each boost step = -1000.0 so boosted entries rank first;
+        // non-boosted entries continue to follow the fairness algorithm)
+        int ownerBoost = getOwnerPriorityBoost(entry.getId());
+
         // Lower score wins. Heavy recent usage & overstays push score up (worse priority).
         // Longer wait time, upcoming exams, and surge credits pull score down (better priority).
         return (minutesUsedThisWeek * USAGE_WEIGHT)
                 + (overstayMinutes * OVERSTAY_WEIGHT)
                 - (minutesWaited * WAIT_WEIGHT)
                 - (examUrgencyFactor * examWeight)
-                - (surgeCredits * SURGE_CREDIT_WEIGHT);
+                - (surgeCredits * SURGE_CREDIT_WEIGHT)
+                - (ownerBoost * 1000.0);
+    }
+
+    private int getOwnerPriorityBoost(UUID entryId) {
+        if (entryId == null) return 0;
+        try {
+            Integer boost = jdbcTemplate.queryForObject(
+                    "SELECT COALESCE(owner_priority_boost, 0) FROM seat_queue_entries WHERE id = :id",
+                    new MapSqlParameterSource("id", entryId),
+                    Integer.class
+            );
+            return boost != null ? boost : 0;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     public boolean isExamPriorityEnabled(UUID libraryId) {
