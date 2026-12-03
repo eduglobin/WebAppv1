@@ -274,6 +274,50 @@ export default function AdminMonitoringCenter({ token, libraries }: AdminMonitor
             </div>
           </div>
 
+          {/* Live Temporary Step-Out Monitor */}
+          <div className="bg-[#0e0e15] border border-slate-800 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-widest text-amber-300">
+                  Temporary Step-Out Students ({(summary?.temporaryOutList || []).length})
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Students currently stepped out; library desk validates their 4-digit Step-In Code on return.
+                </p>
+              </div>
+            </div>
+            {(summary?.temporaryOutList || []).length === 0 ? (
+              <div className="py-4 text-center text-xs text-slate-500">No students are currently on temporary step-out.</div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs font-mono">
+                  <thead>
+                    <tr className="border-b border-slate-800 text-slate-400 text-[10px] uppercase">
+                      <th className="py-2 px-3">Library</th>
+                      <th className="py-2 px-3">Seat</th>
+                      <th className="py-2 px-3">Student</th>
+                      <th className="py-2 px-3">Reason</th>
+                      <th className="py-2 px-3">Stepped Out At</th>
+                      <th className="py-2 px-3">Checked In At</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(summary?.temporaryOutList || []).map((t: any) => (
+                      <tr key={t.id} className="border-b border-slate-800/50">
+                        <td className="py-2 px-3 text-slate-200 font-sans font-semibold">{t.library_name}</td>
+                        <td className="py-2 px-3 text-[#ffdb4d] font-bold">{t.seat_code || '—'}</td>
+                        <td className="py-2 px-3 text-white">{t.student_name} {t.college_id_number ? `(${t.college_id_number})` : ''}</td>
+                        <td className="py-2 px-3 text-amber-300">{t.stepped_out_reason || 'Break'} ({t.max_away_minutes || 45}m cap)</td>
+                        <td className="py-2 px-3 text-slate-300">{t.stepped_out_at ? new Date(t.stepped_out_at).toLocaleTimeString() : '—'}</td>
+                        <td className="py-2 px-3 text-slate-400">{t.checked_in_at ? new Date(t.checked_in_at).toLocaleTimeString() : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
           {/* Global Waiting Queue SLA */}
           <div className="bg-[#0e0e15] border border-slate-800 rounded-2xl p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -395,6 +439,7 @@ export default function AdminMonitoringCenter({ token, libraries }: AdminMonitor
                     <th className="py-2.5 px-3">Action</th>
                     <th className="py-2.5 px-3">Actor</th>
                     <th className="py-2.5 px-3">Library / Ref</th>
+                    <th className="py-2.5 px-3">Booked / In / Out</th>
                     <th className="py-2.5 px-3">Detail</th>
                   </tr>
                 </thead>
@@ -417,12 +462,17 @@ export default function AdminMonitoringCenter({ token, libraries }: AdminMonitor
                         {ev.library_name || 'Platform'}
                         {ev.booking_reference && <span className="block text-[10px] text-slate-500">Ref: {ev.booking_reference}</span>}
                       </td>
+                      <td className="py-2 px-3 text-[10px] text-slate-300 whitespace-nowrap">
+                        <div>Booked: {ev.booked_at ? new Date(ev.booked_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</div>
+                        <div>In: {ev.checked_in_at ? new Date(ev.checked_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</div>
+                        <div>Out: {ev.actual_vacated_at ? new Date(ev.actual_vacated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ev.is_temporarily_out ? 'TEMP OUT' : '—'}</div>
+                      </td>
                       <td className="py-2 px-3 text-slate-400 max-w-xs truncate">{ev.detail || '—'}</td>
                     </tr>
                   ))}
                   {auditLogs.length === 0 && (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-500">No matching audit or scan events found.</td>
+                      <td colSpan={7} className="py-8 text-center text-slate-500">No matching audit or scan events found.</td>
                     </tr>
                   )}
                 </tbody>
