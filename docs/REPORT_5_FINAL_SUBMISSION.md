@@ -131,10 +131,34 @@ Where:
 * $E_{\text{urgency}, i}$: Exam proximity index: $1.0$ if exam $<24\text{h}$, $0.5$ if $<48\text{h}$, $0.0$ otherwise (institute-tunable weight $W_{\text{exam}} = 150.0$).
 * $C_{\text{surge}, i}$: Accumulated surge compensation credits in student wallet ($W_{\text{credit}} = 5.0$).
 
-#### 2. Fairness Metric Formulation (Jain's Fairness Index)
-System-wide allocation equity across $n$ contending cohorts is quantified via Jain’s Fairness Index ($J$):
+#### 2. Fairness Metric Formulation (Jain's Fairness Index, Gini & Demand-Normalized Satisfaction)
+System-wide allocation equity across $n$ contending students or cohorts is quantified via **Jain’s Fairness Index ($J$)** over demand-normalized satisfaction $x_i = \frac{\text{granted\_s}_i}{\text{dur\_req\_s}_i} \in [0, 1]$:
 $$J(x_1, x_2, \dots, x_n) = \frac{\left( \sum_{i=1}^n x_i \right)^2}{n \sum_{i=1}^n x_i^2}$$
-Where $x_i$ denotes the allocation success probability of cohort $i$. A score of $1.0$ represents absolute equal opportunity, while values above $0.90$ reflect optimal balanced distribution that honors urgency without inducing starvation.
+* **$J_{\text{day}}$**: Per-day Jain's Index across all booking plans on that day.
+* **$J_{\text{user}}$**: 72-hour per-student Jain's Index over $\frac{\sum \text{granted\_s}}{\sum \text{dur\_req\_s}}$ for repeat students.
+* **Gini Coefficient ($\text{Gini}$)** over cumulative seat-minutes measures long-run rotation across days (lower Gini = better rotation across students).
+
+#### 2b. Queue & Flash-Batch Allocation Scoring Formulas
+In the 72-hour discrete-event simulator (`sim/eduglobin_sim.py`), smoothed attendance is $A_u = \frac{\text{shown}_u + 2}{\text{booked}_u + 3}$ and exam proximity is $E_u = \frac{1}{1 + \max(0, \text{exam\_days}_u - \text{day})}$ ($0$ if no exam). We compare three policies under common random numbers:
+1. **FCFS**: Strict arrival order with stale cache (`cache_ttl_s = 2` s).
+2. **FAIR_PAPER** (demonstrating the $(1 - A_u)$ inversion bug):
+   $$S_{\text{paper}}(u, w, d) = w_e E_u + w_a (1 - A_u) + w_t \frac{w}{60}$$
+   Because $(1 - A_u)$ increases when $A_u$ is small, absent students (`CHRONIC_NOSHOW`) are inadvertently prioritized over reliable students.
+3. **FAIR** (corrected + 7-day rotation):
+   $$S_{\text{fair}}(u, w, d) = w_e E_u + w_a A_u + w_t \frac{w}{60} - w_u \cdot \text{usage\_hours}_{7\text{d}}(u)$$
+   with `fair_weights = {exam: 100, attendance: 20, wait: 0.4, usage: 1.0}`.
+
+#### 2c. 72-Hour Simulation Results (`MODEL` — Discrete-Event Simulator)
+| Tier | Policy | Seeds | Jain(day) | Jain(user) | Gini | NeverServed % | EXAM_URGENT % | CHRONIC_NOSHOW % | BOT % | Util % |
+|---|---|---|---|---|---|---|---|---|---|---|
+| T15 | FCFS | 10 | 0.949 (±0.005) | 0.962 (±0.005) | 0.328 (±0.007) | 2.100 | 95.955 | 95.800 | 100.000 | 8.665 |
+| T15 | FAIR | 10 | 0.949 (±0.005) | 0.962 (±0.005) | 0.328 (±0.007) | 2.100 | 95.955 | 95.800 | 100.000 | 8.665 |
+| T100 | FCFS | 10 | 0.860 (±0.006) | 0.919 (±0.006) | 0.345 (±0.005) | 2.515 | 90.890 | 86.275 | 100.000 | 27.230 |
+| T100 | FAIR_PAPER | 10 | 0.858 (±0.007) | 0.913 (±0.005) | 0.348 (±0.005) | 2.410 | 91.695 | 85.440 | 100.000 | 27.730 |
+| T100 | FAIR | 10 | 0.859 (±0.007) | 0.918 (±0.005) | 0.344 (±0.003) | 2.325 | 91.600 | 84.430 | 100.000 | 27.610 |
+| T2000 | FCFS | 3 | 0.148 (±0.003) | 0.230 (±0.004) | 0.792 (±0.005) | 67.940 | 13.160 | 14.100 | 2.220 | 56.980 |
+| T2000 | FAIR_PAPER | 3 | 0.147 (±0.003) | 0.225 (±0.005) | 0.796 (±0.005) | 68.430 | 14.750 | 11.770 | 0.140 | 56.910 |
+| T2000 | FAIR | 3 | 0.147 (±0.003) | 0.226 (±0.004) | 0.795 (±0.005) | 68.450 | 14.780 | 11.770 | 0.140 | 57.000 |
 
 #### 3. Network-Inspired Token Bucket Surge Protection
 Sudden surges are regulated via a Token Bucket rate limiter characterized by burst capacity $\beta = 250$ tokens and replenishment rate $\rho = 25\text{ tokens/s}$. Requests arriving when the bucket is depleted are either shifted to the FairShare queue or rejected with telemetry logging and credit compensation.
