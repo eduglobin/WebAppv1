@@ -44,6 +44,8 @@ public class StudentDashboardController {
         StringBuilder sql = new StringBuilder();
         sql.append("SELECT b.id, b.booking_reference, b.pass_type, b.amount_paid, b.locker_fee, ");
         sql.append("b.valid_from, b.valid_until, b.status, b.owner_confirmation_status, b.qr_payload_hash, ");
+        sql.append("COALESCE(b.is_temporarily_out, FALSE) as is_temporarily_out, b.stepped_out_at, b.max_away_minutes, b.temp_out_return_code, ");
+        sql.append("b.checked_in_at, b.actual_vacated_at, b.created_at, ");
         sql.append("sd.seat_code, l.locker_code, lib.name as library_name, lib.locality, lib.city, ");
         sql.append("bd.resolution_status as dispute_resolution_status ");
         sql.append("FROM bookings b ");

@@ -116,7 +116,8 @@ public class AdminMonitoringController {
 
         String activeQueueSql = """
             SELECT sq.id, sq.library_id, l.name AS library_name, sq.seat_preference,
-                   sq.requested_duration_minutes, sq.status, sq.created_at, sd.seat_code AS offered_seat_code,
+                   sq.requested_duration_minutes, COALESCE(sq.owner_priority_boost, 0) AS owner_priority_boost,
+                   sq.status, sq.created_at, sd.seat_code AS offered_seat_code,
                    COALESCE(NULLIF(p.full_name, ''), NULLIF(slp.full_name, ''), 'Student') AS student_name,
                    slp.institute_id_number AS college_id_number
             FROM seat_queue_entries sq
@@ -125,11 +126,28 @@ public class AdminMonitoringController {
             LEFT JOIN student_library_profiles slp ON sq.student_id = slp.student_id AND sq.library_id = slp.library_id
             LEFT JOIN seat_desks sd ON sq.offered_seat_id = sd.id
             WHERE sq.status IN ('WAITING', 'OFFERED')
-            ORDER BY sq.created_at ASC
-            LIMIT 30
+            ORDER BY COALESCE(sq.owner_priority_boost, 0) DESC, sq.created_at ASC
+            LIMIT 50
             """;
         queueTel.put("activeEntries", jdbcTemplate.queryForList(activeQueueSql, new MapSqlParameterSource()));
         summary.put("queueTelemetry", queueTel);
+
+        String tempOutSql = """
+            SELECT b.id, b.booking_reference, b.library_id, l.name AS library_name,
+                   sd.seat_code, b.stepped_out_at, b.stepped_out_reason, b.max_away_minutes,
+                   b.checked_in_at, b.created_at AS booked_at,
+                   COALESCE(NULLIF(p.full_name, ''), NULLIF(slp.full_name, ''), 'Student') AS student_name,
+                   slp.institute_id_number AS college_id_number
+            FROM bookings b
+            JOIN libraries l ON b.library_id = l.id
+            LEFT JOIN seat_desks sd ON b.seat_id = sd.id
+            LEFT JOIN profiles p ON b.student_id = p.id
+            LEFT JOIN student_library_profiles slp ON b.student_id = slp.student_id AND b.library_id = slp.library_id
+            WHERE b.status = 'IN_USE' AND COALESCE(b.is_temporarily_out, FALSE) = TRUE
+            ORDER BY b.stepped_out_at ASC
+            LIMIT 50
+            """;
+        summary.put("temporaryOutList", jdbcTemplate.queryForList(tempOutSql, new MapSqlParameterSource()));
 
         // 5. Fairness, Surge & Anti-Hoarding Leaderboard (7-day window)
         Map<String, Object> fairness = new LinkedHashMap<>();
@@ -199,6 +217,11 @@ public class AdminMonitoringController {
                     b.booking_reference,
                     b.library_id,
                     l.name AS library_name,
+                    b.created_at AS booked_at,
+                    b.checked_in_at,
+                    b.actual_vacated_at,
+                    COALESCE(b.is_temporarily_out, FALSE) AS is_temporarily_out,
+                    b.stepped_out_at,
                     al.after_value::text AS detail,
                     al.created_at AS event_at
                 FROM audit_logs al
@@ -219,6 +242,11 @@ public class AdminMonitoringController {
                     b.booking_reference,
                     b.library_id,
                     l.name AS library_name,
+                    b.created_at AS booked_at,
+                    b.checked_in_at,
+                    b.actual_vacated_at,
+                    COALESCE(b.is_temporarily_out, FALSE) AS is_temporarily_out,
+                    b.stepped_out_at,
                     jsonb_build_object('method', COALESCE(csl.confirmation_method, 'QR_SCAN'))::text AS detail,
                     csl.scanned_at AS event_at
                 FROM checkin_scan_logs csl
@@ -257,8 +285,10 @@ public class AdminMonitoringController {
         Map<String, Object> res = new LinkedHashMap<>();
 
         String bookingsSql = """
-            SELECT b.id, b.booking_reference, b.status, b.valid_from, b.valid_until,
-                   b.checked_in_at, b.is_temporarily_out, sd.seat_code,
+            SELECT b.id, b.booking_reference, b.status, b.created_at AS booked_at,
+                   b.valid_from, b.valid_until, b.checked_in_at, b.actual_vacated_at,
+                   COALESCE(b.is_temporarily_out, FALSE) AS is_temporarily_out,
+                   b.stepped_out_at, b.stepped_out_reason, b.max_away_minutes, sd.seat_code,
                    COALESCE(NULLIF(p.full_name, ''), NULLIF(slp.full_name, ''), 'Student') AS student_name,
                    slp.institute_id_number AS college_id_number
             FROM bookings b
@@ -266,9 +296,11 @@ public class AdminMonitoringController {
             LEFT JOIN profiles p ON b.student_id = p.id
             LEFT JOIN student_library_profiles slp ON b.student_id = slp.student_id AND b.library_id = slp.library_id
             WHERE b.library_id = :libId
-              AND b.status IN ('IN_USE', 'BOOKED')
-              AND b.valid_until >= NOW() - INTERVAL '2 hours'
-            ORDER BY b.valid_from ASC
+              AND (
+                (b.status IN ('IN_USE', 'BOOKED') AND b.valid_until >= NOW() - INTERVAL '2 hours')
+                OR (b.status = 'COMPLETED' AND b.actual_vacated_at >= NOW() - INTERVAL '12 hours')
+              )
+            ORDER BY b.valid_from DESC
             LIMIT 40
             """;
         res.put("activeAndUpcomingBookings", jdbcTemplate.queryForList(bookingsSql, new MapSqlParameterSource("libId", libraryId)));
