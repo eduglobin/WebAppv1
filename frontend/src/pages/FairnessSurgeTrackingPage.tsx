@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
+import LiveQueueAllocationSim from '../components/LiveQueueAllocationSim';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
 
@@ -687,6 +688,8 @@ export default function FairnessSurgeTrackingPage() {
           )}
 
         </div>
+
+        <LiveQueueAllocationSim />
 
       </div>
     </div>
