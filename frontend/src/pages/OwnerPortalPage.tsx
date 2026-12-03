@@ -6,6 +6,7 @@ import { supabase } from '../lib/supabase';
 import { api } from '../lib/api';
 import Navbar from '../components/Navbar';
 import { useTheme } from '../theme/ThemeContext';
+import SvgCurvedSeatMap from '../components/SeatMap/SvgCurvedSeatMap';
 
 const CITY_TO_STATE_MAP: Record<string, string> = {
   'indore': 'Madhya Pradesh',
@@ -1065,6 +1066,7 @@ export default function OwnerPortalPage() {
   // Live Seats & Check-in Modal State
   const [liveSeats, setLiveSeats] = useState<any[]>([]);
   const [queueEntries, setQueueEntries] = useState<any[]>([]);
+  const [libraryBookingsHistory, setLibraryBookingsHistory] = useState<any[]>([]);
 
   // Default seat selection for reports when seats become available
   useEffect(() => {
@@ -1106,6 +1108,8 @@ export default function OwnerPortalPage() {
   const [walkinPaymentMode, setWalkinPaymentMode] = useState<'FREE' | 'CASH' | 'UPI'>('FREE');
   const [walkinAssignLoading, setWalkinAssignLoading] = useState(false);
   const [walkinAssignResult, setWalkinAssignResult] = useState<any | null>(null);
+  const [walkinDurationHours, setWalkinDurationHours] = useState<number>(4);
+  const [walkinConflictInfo, setWalkinConflictInfo] = useState<any | null>(null);
 
   // 3-State Walk-In Desk Lookup (NOT_FOUND, FOUND_UNCLAIMED, FOUND_CLAIMED)
   const [walkinLookupQuery, setWalkinLookupQuery] = useState('');
@@ -1486,15 +1490,19 @@ export default function OwnerPortalPage() {
 
   const fetchLiveSeats = async (libId: string) => {
     try {
-      const [seatsRes, queueRes] = await Promise.allSettled([
+      const [seatsRes, queueRes, histRes] = await Promise.allSettled([
         api.get(`/api/v1/partner/libraries/${libId}/seats/live`),
         api.get(`/api/v1/partner/libraries/${libId}/queue`),
+        api.get(`/api/v1/partner/libraries/${libId}/bookings-history`),
       ]);
       if (seatsRes.status === 'fulfilled' && seatsRes.value.data?.success && seatsRes.value.data.data) {
         setLiveSeats(seatsRes.value.data.data);
       }
       if (queueRes.status === 'fulfilled' && queueRes.value.data?.success && Array.isArray(queueRes.value.data.data)) {
         setQueueEntries(queueRes.value.data.data);
+      }
+      if (histRes.status === 'fulfilled' && histRes.value.data?.success && Array.isArray(histRes.value.data.data)) {
+        setLibraryBookingsHistory(histRes.value.data.data);
       }
     } catch (e) {
       console.error('Failed to fetch live seats / waiting queue', e);
@@ -1504,7 +1512,6 @@ export default function OwnerPortalPage() {
   useEffect(() => {
     if (library?.id && library.approvalStatus === 'APPROVED') {
       fetchLiveSeats(library.id);
-      // Optional polling
       const interval = setInterval(() => fetchLiveSeats(library.id), 10000);
       return () => clearInterval(interval);
     }
@@ -4162,51 +4169,92 @@ export default function OwnerPortalPage() {
           </button>
         </div>
         
-        <div className="flex-1 overflow-y-auto p-4 space-y-1.5">
+        <div className="flex-1 overflow-y-auto px-3 py-5 space-y-1.5">
           {/* Sidebar Links */}
-          <button onClick={() => { setActiveTab('fees'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'fees' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
-            <span className="text-lg">💰</span>
-            Student Fees &amp; Billing
-          </button>
-          <button onClick={() => { setActiveTab('onboarding'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'onboarding' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
-            <span className="text-lg">🗺️</span>
-            Seat Layout &amp; Blueprint
-          </button>
-          <button onClick={() => { setActiveTab('scanner'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'scanner' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
-            <span className="text-lg">📲</span>
-            Gate Scanner
-          </button>
-          <button onClick={() => { setActiveTab('walkin'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'walkin' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
-            <span className="text-lg">🚪</span>
-            Walk IN
-          </button>
-          <button onClick={() => { setActiveTab('complaints'); setIsSidebarOpen(false); }} className={`w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'complaints' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
-            <div className="flex items-center gap-3">
-              <span className="text-lg">📢</span>
-              Complaints Desk
-            </div>
-            {libraryComplaints.filter(c => c.status !== 'RESOLVED').length > 0 && (
-              <span className="px-2 py-0.5 text-[10px] rounded-full bg-rose-500 text-white font-extrabold">
-                {libraryComplaints.filter(c => c.status !== 'RESOLVED').length}
-              </span>
-            )}
-          </button>
-          <button onClick={() => { setActiveTab('master-audit'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'master-audit' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
-            <span className="text-lg">📜</span>
-            Master Audit Report
-          </button>
-          {library?.libraryCategory !== 'INSTITUTE' && (
-            <button onClick={() => { setActiveTab('circulation'); setIsSidebarOpen(false); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm transition-all cursor-pointer ${activeTab === 'circulation' ? 'bg-[#ffdb4d] text-black font-bold shadow-md' : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-[#1a1a1a] font-medium'}`}>
-              <span className="text-lg">📚</span>
-              Book Catalog
-            </button>
-          )}
+          {[
+            {
+              id: 'fees' as const,
+              label: 'Student Fees & Billing',
+              icon: <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 14l9-5-9-5-9 5 9 5z" /><path strokeLinecap="round" strokeLinejoin="round" d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" /></svg>,
+            },
+            {
+              id: 'onboarding' as const,
+              label: 'Seat Layout & Blueprint',
+              icon: <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M4 6a2 2 0 012-2h12a2 2 0 012 2v12a2 2 0 01-2 2H6a2 2 0 01-2-2V6z" /><path strokeLinecap="round" strokeLinejoin="round" d="M4 12h16M12 4v16" /></svg>,
+            },
+            {
+              id: 'scanner' as const,
+              label: 'Gate Scanner',
+              icon: <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M3 7V5a2 2 0 012-2h2m10 0h2a2 2 0 012 2v2m0 10v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2M7 12h10" /></svg>,
+            },
+            {
+              id: 'walkin' as const,
+              label: 'Walk IN',
+              icon: <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>,
+            },
+            {
+              id: 'complaints' as const,
+              label: 'Complaint Desk',
+              badge: libraryComplaints.filter(c => c.status !== 'RESOLVED').length,
+              icon: <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" /></svg>,
+            },
+            {
+              id: 'master-audit' as const,
+              label: 'Master Audit Report',
+              icon: <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" /></svg>,
+            },
+            ...(library?.libraryCategory !== 'INSTITUTE'
+              ? [{
+                  id: 'circulation' as const,
+                  label: 'Book Catalog',
+                  icon: <svg className="w-5 h-5 shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" /></svg>,
+                }]
+              : []),
+          ].map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                onClick={() => { setActiveTab(item.id); setIsSidebarOpen(false); }}
+                className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
+                  isActive
+                    ? 'bg-[#fef3c7] dark:bg-[#ffdb4d]/15 text-slate-900 dark:text-[#ffdb4d] font-bold shadow-xs'
+                    : 'text-slate-700 hover:text-slate-950 dark:text-slate-300 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-white/5 font-medium'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className={isActive ? 'text-amber-700 dark:text-[#ffdb4d]' : 'text-slate-500 dark:text-slate-400'}>
+                    {item.icon}
+                  </span>
+                  <span className="truncate">{item.label}</span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {item.badge !== undefined && item.badge > 0 && (
+                    <span className="px-2 py-0.5 text-[10px] rounded-full bg-rose-500 text-white font-extrabold">
+                      {item.badge}
+                    </span>
+                  )}
+                  {isActive && (
+                    <svg className="w-4 h-4 text-slate-700 dark:text-[#ffdb4d]" fill="none" stroke="currentColor" strokeWidth={2.2} viewBox="0 0 24 24">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                    </svg>
+                  )}
+                </div>
+              </button>
+            );
+          })}
         </div>
-        
-        <div className="p-4 border-t border-slate-200 dark:border-white/10 space-y-2">
-           <button onClick={async () => { await supabase.auth.signOut(); navigate('/'); }} className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-bold text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-all cursor-pointer">
-             <span className="text-lg">🚪</span> Sign Out
-           </button>
+
+        <div className="p-4 border-t border-slate-100 dark:border-white/10">
+          <button
+            onClick={async () => { await supabase.auth.signOut(); navigate('/'); }}
+            className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-50 dark:bg-slate-900/60 text-indigo-700 dark:text-amber-300 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30 transition-all cursor-pointer"
+          >
+            <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
+            Sign Out
+          </button>
         </div>
       </aside>
 
@@ -4552,6 +4600,77 @@ export default function OwnerPortalPage() {
                   </div>
                 );
               })()}
+
+              {/* Round Hall Architectural Blueprint (consistent with Student Portal) */}
+              {(liveSeats.some((s: any) => s.seatCode?.startsWith('T1-') || s.seatCode?.startsWith('P-')) ||
+                (library?.name || '').toLowerCase().includes('iit bhilai')) &&
+                liveSeats.length > 0 && (
+                <div className="my-4">
+                  <SvgCurvedSeatMap
+                    seats={liveSeats.map((s: any, i: number) => ({
+                      id: s.id || `seat-${i}`,
+                      seatCode: s.seatCode,
+                      row_idx: 0,
+                      col_idx: i,
+                      pos_x: s.pos_x != null ? Number(s.pos_x) : undefined,
+                      pos_y: s.pos_y != null ? Number(s.pos_y) : undefined,
+                      rotation_deg: s.rotation_deg != null ? Number(s.rotation_deg) : 0,
+                      zone_code: s.zone_code,
+                      status: s.status === 'AVAILABLE' ? 'AVAILABLE' : (s.status || 'OCCUPIED'),
+                      is_girls_only: Boolean(s.isGirlsOnly),
+                      is_sofa: Boolean(s.isSofa),
+                      has_power_socket: Boolean(s.hasPowerSocket),
+                      seat_type: s.seatType || 'DESK',
+                    }))}
+                    selectedSeat={selectedSeatInfo ? {
+                      id: (selectedSeatInfo as any).bookingId || selectedSeatInfo.code,
+                      seatCode: selectedSeatInfo.code,
+                      row_idx: 0,
+                      col_idx: 0,
+                      status: (selectedSeatInfo.status === 'AVAILABLE' ? 'AVAILABLE' : 'BOOKED') as any,
+                      is_girls_only: false,
+                      is_sofa: false,
+                      has_power_socket: true,
+                    } : null}
+                    isDark={document.documentElement.classList.contains('dark')}
+                    onSelectSeat={(clicked) => {
+                      const seat = liveSeats.find((ls: any) => ls.seatCode === clicked.seatCode);
+                      if (!seat) return;
+                      const st = seat.status || 'AVAILABLE';
+                      if (st === 'TEMPORARY_OUT' || seat.isTemporarilyOut) {
+                        setSelectedSeatInfo({
+                          code: seat.seatCode,
+                          status: 'TEMPORARY_OUT',
+                          bookingId: seat.studentData?.bookingId,
+                          isTemporarilyOut: true,
+                          steppedOutReason: seat.steppedOutReason || seat.studentData?.steppedOutReason || 'Break',
+                          name: seat.studentData?.name || 'Student',
+                          phone: seat.studentData?.phone,
+                          validFrom: seat.studentData?.validFrom,
+                          validUntil: seat.studentData?.validUntil,
+                        } as any);
+                      } else if (st === 'IN_USE' || st === 'WAITING') {
+                        setSelectedSeatInfo({
+                          code: seat.seatCode,
+                          status: st,
+                          bookingId: seat.studentData?.bookingId,
+                          name: seat.studentData?.name || 'Student',
+                          phone: seat.studentData?.phone,
+                          collegeId: seat.studentData?.collegeId,
+                          validFrom: seat.studentData?.validFrom,
+                          validUntil: seat.studentData?.validUntil,
+                          checkInTime: seat.studentData?.checkInTime,
+                        } as any);
+                      } else {
+                        setSelectedSeatInfo({
+                          code: seat.seatCode,
+                          status: 'AVAILABLE',
+                        } as any);
+                      }
+                    }}
+                  />
+                </div>
+              )}
 
               {/* Live Seats Grid — only real seats from DB */}
               <div className="grid grid-cols-6 sm:grid-cols-8 md:grid-cols-10 lg:grid-cols-12 xl:grid-cols-16 gap-3 w-full my-4 justify-center">
@@ -5017,8 +5136,43 @@ export default function OwnerPortalPage() {
                               Reason: <strong className="text-amber-900 dark:text-amber-200">{(selectedSeatInfo as any).steppedOutReason || 'Break / Outside'}</strong>
                             </p>
                             <p className="text-[10px] text-slate-500">
-                              30-min warning triggered automatically. System auto-vacates at 45m. As Admin/Owner, you can release the seat now if student is overdue.
+                              30-min warning triggered automatically. System auto-vacates at 45m. Verify the student&apos;s 4-digit Step-In Code to check them back in, or release the seat if overdue.
                             </p>
+                            <div className="flex gap-2 pt-1">
+                              <input
+                                type="text"
+                                maxLength={4}
+                                placeholder="4-digit Step-In Code"
+                                id={`stepin-code-${selectedSeatInfo.code}`}
+                                className="flex-1 px-3 py-2 rounded-xl border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-900 text-xs font-mono font-bold tracking-widest text-slate-900 dark:text-white outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const bId = (selectedSeatInfo as any).bookingId;
+                                  const inputEl = document.getElementById(`stepin-code-${selectedSeatInfo.code}`) as HTMLInputElement | null;
+                                  const codeVal = inputEl?.value?.trim() || '';
+                                  if (!/^\d{4}$/.test(codeVal)) {
+                                    alert('Please enter the 4-digit Step-In Code shown on the student pass.');
+                                    return;
+                                  }
+                                  try {
+                                    const { data } = await api.post(`/api/v1/partner/libraries/${library?.id}/verify-step-in`, {
+                                      bookingId: bId,
+                                      code: codeVal,
+                                    });
+                                    alert(`✅ ${data?.data?.message || 'Student checked back in!'}`);
+                                    setSelectedSeatInfo(null);
+                                    if (library?.id) fetchLiveSeats(library.id);
+                                  } catch (err: any) {
+                                    alert(err?.response?.data?.message || 'Invalid 4-digit Step-In Code.');
+                                  }
+                                }}
+                                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs transition cursor-pointer shadow"
+                              >
+                                ✅ Verify Step-In
+                              </button>
+                            </div>
                             <button
                               type="button"
                               onClick={async () => {
@@ -6227,7 +6381,7 @@ export default function OwnerPortalPage() {
                     <span>⏳ Waiting Seats &amp; Queue Students</span>
                   </h3>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                    {queueEntries.length + students.filter((s: any) => s.status === 'WAITING').length} Waiting
+                    {queueEntries.length + students.filter((s: any) => s.status === 'WAITING').length + liveSeats.filter((s: any) => s.status === 'WAITING').length} Waiting
                   </span>
                 </div>
                 {library?.id && (
@@ -6242,7 +6396,22 @@ export default function OwnerPortalPage() {
               </div>
 
               {(() => {
-                const waitingList = students.filter((s: any) => s.status === 'WAITING');
+                const liveBookedWaiting = liveSeats
+                  .filter((ls: any) => ls.status === 'WAITING' && ls.studentData)
+                  .map((ls: any) => ({
+                    id: ls.studentData.bookingId || ls.seatCode,
+                    name: ls.studentData.name || 'Student',
+                    phone: ls.studentData.phone || 'N/A',
+                    seatCode: ls.seatCode,
+                    shiftName: `Seat ${ls.seatCode} (Booked · Awaiting Check-In)`,
+                    validFrom: ls.studentData.validFrom,
+                    validUntil: ls.studentData.validUntil,
+                    status: 'WAITING',
+                  }));
+                const waitingList = [
+                  ...students.filter((s: any) => s.status === 'WAITING'),
+                  ...liveBookedWaiting,
+                ];
                 const combinedCount = queueEntries.length + waitingList.length;
 
                 if (combinedCount === 0) {
@@ -6298,13 +6467,46 @@ export default function OwnerPortalPage() {
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('walkin')}
-                          className="px-4 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-sm cursor-pointer shrink-0"
-                        >
-                          🪑 Assign Walk-In / Desk →
-                        </button>
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {Number(q.owner_priority_boost || 0) > 0 && (
+                            <span className="px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-700 dark:text-emerald-300 text-[10px] font-black uppercase">
+                              ⚡ Owner Boost +{q.owner_priority_boost}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            title="Move student up in queue priority"
+                            onClick={async () => {
+                              if (!library?.id) return;
+                              await api.post(`/api/v1/partner/libraries/${library.id}/queue/${q.id}/priority`, { direction: 'UP' });
+                              const res = await api.get(`/api/v1/partner/libraries/${library.id}/queue`);
+                              if (res.data?.success && Array.isArray(res.data.data)) setQueueEntries(res.data.data);
+                            }}
+                            className="px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-amber-500/20 text-slate-800 dark:text-slate-200 font-bold text-xs cursor-pointer"
+                          >
+                            ⬆️ Up
+                          </button>
+                          <button
+                            type="button"
+                            title="Move student down in queue priority"
+                            onClick={async () => {
+                              if (!library?.id) return;
+                              await api.post(`/api/v1/partner/libraries/${library.id}/queue/${q.id}/priority`, { direction: 'DOWN' });
+                              const res = await api.get(`/api/v1/partner/libraries/${library.id}/queue`);
+                              if (res.data?.success && Array.isArray(res.data.data)) setQueueEntries(res.data.data);
+                            }}
+                            className="px-2.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-500/20 text-slate-800 dark:text-slate-200 font-bold text-xs cursor-pointer"
+                          >
+                            ⬇️ Down
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('walkin')}
+                            className="px-4 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 font-extrabold text-xs shadow-sm cursor-pointer shrink-0"
+                          >
+                            🪑 Assign Walk-In / Desk →
+                          </button>
+                        </div>
                       </div>
                     ))}
 
@@ -6368,15 +6570,25 @@ export default function OwnerPortalPage() {
               </div>
 
               {(() => {
-                const todayBookingsList = students.map((s: any, idx: number) => ({
-                  id: `PASS-710${idx + 1}`,
-                  seatCode: s.seatCode || `A${idx + 1}`,
-                  studentName: s.name,
-                  shiftName: s.shiftName || 'Morning Shift',
-                  time: 'Today, Live Active',
-                  amount: library?.libraryCategory === 'INSTITUTE' ? 'Institutional Access' : `₹${s.monthlyFee || 300}`,
-                  status: 'CONFIRMED'
-                }));
+                const todayBookingsList = libraryBookingsHistory.length > 0
+                  ? libraryBookingsHistory.map((b: any) => ({
+                      id: b.booking_reference || b.id,
+                      seatCode: b.seat_code || '—',
+                      studentName: `${b.student_name || 'Student'}${b.college_id_number ? ` (${b.college_id_number})` : ''}`,
+                      shiftName: `${b.valid_from ? new Date(b.valid_from).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'} – ${b.valid_until ? new Date(b.valid_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}`,
+                      time: `Booked: ${b.booked_at ? new Date(b.booked_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : '—'}${b.checked_in_at ? ` · In: ${new Date(b.checked_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}${b.actual_vacated_at ? ` · Out: ${new Date(b.actual_vacated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}` : ''}`,
+                      amount: library?.libraryCategory === 'INSTITUTE' ? 'Free Campus Pass' : `₹${b.amount_paid || 0}`,
+                      status: b.is_temporarily_out ? 'TEMP_OUT' : (b.status || 'BOOKED')
+                    }))
+                  : students.map((s: any, idx: number) => ({
+                      id: `PASS-710${idx + 1}`,
+                      seatCode: s.seatCode || `A${idx + 1}`,
+                      studentName: s.name,
+                      shiftName: s.shiftName || 'Morning Shift',
+                      time: 'Today, Live Active',
+                      amount: library?.libraryCategory === 'INSTITUTE' ? 'Institutional Access' : `₹${s.monthlyFee || 300}`,
+                      status: 'CONFIRMED'
+                    }));
 
                 if (todayBookingsList.length === 0) {
                   return (
@@ -7096,12 +7308,45 @@ export default function OwnerPortalPage() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                      {(masterAuditRoster.length > 0 ? masterAuditRoster : preRegList).length === 0 ? (
+                      {libraryBookingsHistory.length === 0 && (masterAuditRoster.length > 0 ? masterAuditRoster : preRegList).length === 0 ? (
                         <tr>
                           <td colSpan={6} className="p-6 text-center text-slate-400 font-medium">
                             No active student bookings found for today.
                           </td>
                         </tr>
+                      ) : libraryBookingsHistory.length > 0 ? (
+                        libraryBookingsHistory.map((b: any, idx: number) => (
+                          <tr key={b.id || idx}>
+                            <td className="p-3 font-mono font-bold text-amber-600 dark:text-amber-400">
+                              {b.booking_reference || `BK-${idx + 1}`}
+                            </td>
+                            <td className="p-3">
+                              <span className="font-bold text-slate-900 dark:text-white">{b.seat_code || '—'}</span>
+                              <span className="block text-[10px] text-slate-500">{b.student_name || 'Student'}{b.college_id_number ? ` (${b.college_id_number})` : ''}</span>
+                            </td>
+                            <td className="p-3">
+                              <div>{b.valid_from ? new Date(b.valid_from).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'} – {b.valid_until ? new Date(b.valid_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</div>
+                              <div className="text-[10px] text-slate-500">
+                                In: {b.checked_in_at ? new Date(b.checked_in_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'} • Out: {b.actual_vacated_at ? new Date(b.actual_vacated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : b.is_temporarily_out ? 'TEMP OUT' : '—'}
+                              </div>
+                            </td>
+                            <td className="p-3">{b.booked_at ? new Date(b.booked_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '—'}</td>
+                            <td className="p-3 font-mono font-bold">{library?.libraryCategory === 'INSTITUTE' ? '₹0 (FREE)' : `₹${b.amount_paid || 0}`}</td>
+                            <td className="p-3">
+                              <span className={`px-2 py-0.5 rounded font-extrabold text-[10px] ${
+                                b.is_temporarily_out
+                                  ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                                  : b.status === 'IN_USE' || b.status === 'COMPLETED'
+                                  ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                                  : b.status === 'CANCELLED'
+                                  ? 'bg-rose-500/15 text-rose-500'
+                                  : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                              }`}>
+                                {b.is_temporarily_out ? 'TEMP OUT' : b.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))
                       ) : (
                         (masterAuditRoster.length > 0 ? masterAuditRoster : preRegList).map((r: any, idx: number) => (
                           <tr key={r.id || idx}>
@@ -7204,7 +7449,7 @@ export default function OwnerPortalPage() {
                       )}
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-                      {(masterAuditRoster.length > 0 ? masterAuditRoster : preRegList).length === 0 ? (
+                      {libraryBookingsHistory.length === 0 && (masterAuditRoster.length > 0 ? masterAuditRoster : preRegList).length === 0 ? (
                         <tr>
                           <td colSpan={library?.libraryCategory === 'INSTITUTE' ? 6 : 8} className="p-6 text-center text-slate-400 font-medium">
                             No enrolled student records found in audit database
@@ -7548,17 +7793,57 @@ export default function OwnerPortalPage() {
                     </div>
                   </div>
 
-                  {/* Seat Picker for Walk-In Assignment */}
-                  <div className="space-y-2 pt-1">
-                    <label className="block text-xs font-bold text-slate-900 dark:text-white">
-                      Pick Available Desk from Live Layout:
-                    </label>
+                  {/* Seat Picker & Duration for Walk-In Assignment */}
+                  <div className="space-y-3 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="block text-xs font-bold text-slate-900 dark:text-white">
+                        Pick Desk &amp; Walk-In Duration (checks upcoming flexible bookings):
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        {[1, 2, 3, 4, 5, 6].map((hrs) => (
+                          <button
+                            key={hrs}
+                            type="button"
+                            onClick={async () => {
+                              setWalkinDurationHours(hrs);
+                              if (walkinSeatCode && library?.id) {
+                                try {
+                                  const { data } = await api.post(`/api/v1/partner/libraries/${library.id}/walk-in/check-conflict`, {
+                                    seatCode: walkinSeatCode,
+                                    durationHours: hrs,
+                                  });
+                                  setWalkinConflictInfo(data?.data || null);
+                                } catch (_) {}
+                              }
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer ${
+                              walkinDurationHours === hrs
+                                ? 'bg-[#ffdb4d] text-slate-950 border-amber-500'
+                                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {hrs}h
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                     <div className="flex flex-wrap gap-2 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-h-36 overflow-y-auto">
                       {liveSeats.filter((s: any) => s.status === 'AVAILABLE' || s.currentStatus === 'AVAILABLE').map((s: any) => (
                         <button
                           key={s.id || s.seatCode}
                           type="button"
-                          onClick={() => setWalkinSeatCode(s.seatCode)}
+                          onClick={async () => {
+                            setWalkinSeatCode(s.seatCode);
+                            if (library?.id) {
+                              try {
+                                const { data } = await api.post(`/api/v1/partner/libraries/${library.id}/walk-in/check-conflict`, {
+                                  seatCode: s.seatCode,
+                                  durationHours: walkinDurationHours,
+                                });
+                                setWalkinConflictInfo(data?.data || null);
+                              } catch (_) {}
+                            }
+                          }}
                           className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold border transition cursor-pointer ${
                             walkinSeatCode === s.seatCode
                               ? 'bg-[#ffdb4d] text-slate-950 border-amber-500 ring-2 ring-amber-500/50'
@@ -7569,6 +7854,32 @@ export default function OwnerPortalPage() {
                         </button>
                       ))}
                     </div>
+
+                    {walkinConflictInfo?.hasConflict && (
+                      <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-800 space-y-2">
+                        <p className="text-xs font-black text-rose-700 dark:text-rose-300">
+                          ⚠️ {walkinConflictInfo.conflictMessage}
+                        </p>
+                        {(walkinConflictInfo.alternativeSeats || []).length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Free for full {walkinDurationHours}h:</span>
+                            {walkinConflictInfo.alternativeSeats.map((alt: any) => (
+                              <button
+                                key={alt.id}
+                                type="button"
+                                onClick={() => {
+                                  setWalkinSeatCode(alt.seat_code);
+                                  setWalkinConflictInfo(null);
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-black cursor-pointer"
+                              >
+                                Use Desk {alt.seat_code}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     <div className="flex items-center gap-3 pt-2">
                       <button
@@ -7584,12 +7895,13 @@ export default function OwnerPortalPage() {
                               studentName: walkinStudentName,
                               phone: walkinStudentPhone,
                               seatCode: walkinSeatCode,
-                              durationHours: 4,
+                              durationHours: walkinDurationHours,
                               paymentMode: 'FREE'
                             });
-                            alert(`✅ Walk-in student ${walkinStudentName} assigned to Desk ${walkinSeatCode}!`);
+                            alert(`✅ Walk-in student ${walkinStudentName} assigned to Desk ${walkinSeatCode} for ${walkinDurationHours}h!`);
                             setWalkinLookupState('IDLE');
                             setWalkinSeatCode('');
+                            setWalkinConflictInfo(null);
                             if (library?.id) fetchLiveSeats(library.id);
                           } catch (err: any) {
                             alert(err?.response?.data?.message || 'Failed to assign walk-in desk.');
@@ -7597,7 +7909,7 @@ export default function OwnerPortalPage() {
                         }}
                         className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold text-xs shadow-md transition cursor-pointer"
                       >
-                        ✓ Assign Desk {walkinSeatCode || '(Select Seat)'} &amp; Lock Session
+                        ✓ Assign Desk {walkinSeatCode || '(Select Seat)'} ({walkinDurationHours}h) &amp; Lock Session
                       </button>
                     </div>
                   </div>
