@@ -386,7 +386,7 @@ public class PartnerLibraryController {
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getLiveSeatsStatus(
             @PathVariable UUID libraryId) {
 
-        String sql = "SELECT sd.id, sd.seat_code, sd.current_status as sd_status, sd.is_girls_only, sd.is_sofa, sd.is_free, sd.has_power_socket, sd.seat_type, sd.custom_type_name, sd.custom_type_icon, " +
+        String sql = "SELECT sd.id, sd.seat_code, sd.pos_x, sd.pos_y, sd.rotation_deg, sd.current_status as sd_status, sd.is_girls_only, sd.is_sofa, sd.is_free, sd.has_power_socket, sd.seat_type, sd.custom_type_name, sd.custom_type_icon, " +
                 "COALESCE(sd.allocation_type, 'NON_RESERVED') as allocation_type, sd.reserved_status, " +
                 "CASE " +
                 "  WHEN sd.reserved_status = 'ACTIVE' AND EXISTS ( " +
@@ -397,6 +397,7 @@ public class PartnerLibraryController {
                 "  ELSE sd.reserved_status " +
                 "END AS display_status, " +
                 "b.id as booking_id, b.booking_reference, b.status as b_status, b.checked_in_at, b.valid_from, b.valid_until, b.amount_paid, b.locker_fee, " +
+                "COALESCE(b.is_temporarily_out, FALSE) as is_temporarily_out, b.stepped_out_at, b.max_away_minutes, b.stepped_out_reason, " +
                 "b.college_id_number, b.college_email, b.student_age, b.degree_program, b.branch_department, " +
                 "p.full_name as student_name, COALESCE(p.phone, 'N/A') as student_phone, 'Not Provided' as student_aadhaar, " +
                 "(SELECT city FROM student_library_profiles WHERE student_id = b.student_id AND library_id = sd.library_id LIMIT 1) as student_city, " +
@@ -421,8 +422,11 @@ public class PartnerLibraryController {
             String seatStatus = "AVAILABLE";
             String sdStatus = rs.getString("sd_status");
             String bStatus = rs.getString("b_status");
+            boolean isTempOut = rs.getBoolean("is_temporarily_out");
 
-            if ("IN_USE".equals(bStatus)) {
+            if ("IN_USE".equals(bStatus) && isTempOut) {
+                seatStatus = "TEMPORARY_OUT";
+            } else if ("IN_USE".equals(bStatus)) {
                 seatStatus = "IN_USE";
             } else if ("BOOKED".equals(bStatus) || "LOCKED".equals(bStatus)) {
                 seatStatus = "WAITING";
@@ -431,9 +435,17 @@ public class PartnerLibraryController {
             }
 
             Map<String, Object> seatData = new java.util.HashMap<>();
+            seatData.put("id", rs.getString("id"));
             seatData.put("seatCode", rs.getString("seat_code"));
+            seatData.put("pos_x", rs.getObject("pos_x"));
+            seatData.put("pos_y", rs.getObject("pos_y"));
+            seatData.put("rotation_deg", rs.getObject("rotation_deg"));
             seatData.put("status", seatStatus);
             seatData.put("rawStatus", bStatus);
+            seatData.put("isTemporarilyOut", isTempOut);
+            seatData.put("steppedOutAt", rs.getTimestamp("stepped_out_at"));
+            seatData.put("maxAwayMinutes", rs.getObject("max_away_minutes"));
+            seatData.put("steppedOutReason", rs.getString("stepped_out_reason"));
             seatData.put("isGirlsOnly", rs.getBoolean("is_girls_only"));
             seatData.put("isSofa", rs.getBoolean("is_sofa"));
             seatData.put("isFree", rs.getBoolean("is_free"));
@@ -444,10 +456,14 @@ public class PartnerLibraryController {
             seatData.put("hasLocker", rs.getBoolean("has_locker"));
             seatData.put("lockerCode", rs.getString("locker_code"));
 
-            if ("IN_USE".equals(seatStatus) || ("WAITING".equals(seatStatus) && "BOOKED".equals(bStatus))) {
+            if ("IN_USE".equals(seatStatus) || "TEMPORARY_OUT".equals(seatStatus) || ("WAITING".equals(seatStatus) && "BOOKED".equals(bStatus))) {
                 Map<String, Object> student = new java.util.HashMap<>();
                 student.put("bookingId", rs.getString("booking_id"));
                 student.put("bookingRef", rs.getString("booking_reference"));
+                student.put("isTemporarilyOut", isTempOut);
+                student.put("steppedOutAt", rs.getTimestamp("stepped_out_at"));
+                student.put("maxAwayMinutes", rs.getObject("max_away_minutes"));
+                student.put("steppedOutReason", rs.getString("stepped_out_reason"));
                 student.put("name", rs.getString("student_name"));
                 student.put("phone", rs.getString("student_phone"));
                 student.put("collegeId", rs.getString("college_id_number"));
@@ -481,6 +497,35 @@ public class PartnerLibraryController {
         });
 
         return ResponseEntity.ok(ApiResponse.success(liveSeats));
+    }
+
+    /**
+     * Full booking history & audit timestamps for Owner Portal (Today's History + Master Audit Report).
+     */
+    @GetMapping("/libraries/{libraryId}/bookings-history")
+    @PreAuthorize("hasAnyRole('LIBRARY_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> getLibraryBookingsHistory(
+            @PathVariable UUID libraryId) {
+        String sql = """
+                SELECT b.id, b.booking_reference, b.status, b.pass_type, b.booking_source,
+                       b.amount_paid, b.locker_fee, b.created_at AS booked_at,
+                       b.valid_from, b.valid_until, b.checked_in_at, b.actual_vacated_at,
+                       COALESCE(b.is_temporarily_out, FALSE) AS is_temporarily_out,
+                       b.stepped_out_at, b.stepped_out_reason,
+                       sd.seat_code,
+                       COALESCE(NULLIF(p.full_name, ''), NULLIF(slp.full_name, ''), 'Student') AS student_name,
+                       COALESCE(NULLIF(p.phone, ''), NULLIF(slp.phone_number, ''), 'N/A') AS student_phone,
+                       slp.institute_id_number AS college_id_number
+                FROM bookings b
+                LEFT JOIN seat_desks sd ON b.seat_id = sd.id
+                LEFT JOIN profiles p ON b.student_id = p.id
+                LEFT JOIN student_library_profiles slp ON b.student_id = slp.student_id AND b.library_id = slp.library_id
+                WHERE b.library_id = :libraryId
+                ORDER BY b.created_at DESC
+                LIMIT 200
+                """;
+        List<Map<String, Object>> history = namedJdbc.queryForList(sql, new MapSqlParameterSource("libraryId", libraryId));
+        return ResponseEntity.ok(ApiResponse.success(history));
     }
 
     /**
