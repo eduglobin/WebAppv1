@@ -202,34 +202,77 @@ public class BulkStudentUploadController {
     public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listPreRegistered(
             @PathVariable UUID libraryId,
             @RequestParam(required = false, defaultValue = "") String query,
-            @RequestParam(required = false, defaultValue = "50") int limit,
+            @RequestParam(required = false, defaultValue = "") String branch,
+            @RequestParam(required = false, defaultValue = "") String batch,
+            @RequestParam(required = false, defaultValue = "200") int limit,
             @AuthenticationPrincipal Jwt jwt) {
 
         assertLibraryOwnership(libraryId, jwt);
 
-        String sql;
         MapSqlParameterSource params = new MapSqlParameterSource()
                 .addValue("libId", libraryId)
                 .addValue("limit", Math.min(limit, 500));
 
+        StringBuilder sql = new StringBuilder("""
+                SELECT * FROM (
+                    SELECT DISTINCT ON (LOWER(COALESCE(NULLIF(id_number, ''), NULLIF(email, ''), id::text)))
+                           id, id_number, student_name, contact_number, email, branch, batch, is_claimed, created_at
+                    FROM (
+                        SELECT slp.id,
+                               COALESCE(NULLIF(slp.institute_id_number, ''), '') AS id_number,
+                               COALESCE(NULLIF(slp.full_name, ''), NULLIF(p.full_name, ''), 'Student') AS student_name,
+                               COALESCE(NULLIF(slp.phone_number, ''), NULLIF(p.phone, ''), '') AS contact_number,
+                               COALESCE(NULLIF(slp.institute_email, ''), '') AS email,
+                               COALESCE(NULLIF(slp.branch, ''), '') AS branch,
+                               COALESCE(NULLIF(slp.year, ''), '') AS batch,
+                               COALESCE(slp.is_claimed, TRUE) AS is_claimed,
+                               slp.created_at
+                        FROM student_library_profiles slp
+                        LEFT JOIN profiles p ON slp.student_id = p.id
+                        WHERE slp.library_id = :libId
+
+                        UNION ALL
+
+                        SELECT opr.id,
+                               opr.id_number,
+                               opr.student_name,
+                               COALESCE(opr.contact_number, '') AS contact_number,
+                               COALESCE(opr.email, '') AS email,
+                               COALESCE(opr.branch, '') AS branch,
+                               '' AS batch,
+                               COALESCE(opr.is_claimed, FALSE) AS is_claimed,
+                               opr.created_at
+                        FROM owner_pre_registered_students opr
+                        WHERE opr.library_id = :libId AND opr.is_active = TRUE
+                    ) combined
+                    ORDER BY LOWER(COALESCE(NULLIF(id_number, ''), NULLIF(email, ''), id::text)),
+                             (CASE WHEN batch <> '' THEN 0 ELSE 1 END),
+                             created_at DESC
+                ) roster
+                WHERE 1=1
+                """);
+
         if (query != null && !query.trim().isEmpty()) {
-            String q = "%" + query.trim().toLowerCase() + "%";
-            sql = "SELECT id, id_number, student_name, contact_number, email, branch, is_active, created_at " +
-                    "FROM owner_pre_registered_students " +
-                    "WHERE library_id = :libId AND is_active = TRUE " +
-                    "AND (LOWER(id_number) LIKE :q OR LOWER(student_name) LIKE :q " +
-                    "     OR LOWER(COALESCE(contact_number,'')) LIKE :q " +
-                    "     OR LOWER(COALESCE(email,'')) LIKE :q) " +
-                    "ORDER BY student_name ASC LIMIT :limit";
-            params.addValue("q", q);
-        } else {
-            sql = "SELECT id, id_number, student_name, contact_number, email, branch, is_active, created_at " +
-                    "FROM owner_pre_registered_students " +
-                    "WHERE library_id = :libId AND is_active = TRUE " +
-                    "ORDER BY created_at DESC LIMIT :limit";
+            sql.append("""
+                    AND (LOWER(COALESCE(id_number, '')) LIKE :q
+                         OR LOWER(COALESCE(student_name, '')) LIKE :q
+                         OR LOWER(COALESCE(contact_number, '')) LIKE :q
+                         OR LOWER(COALESCE(email, '')) LIKE :q)
+                    """);
+            params.addValue("q", "%" + query.trim().toLowerCase() + "%");
+        }
+        if (branch != null && !branch.trim().isEmpty() && !"ALL".equalsIgnoreCase(branch.trim())) {
+            sql.append(" AND LOWER(COALESCE(branch, '')) = :branch");
+            params.addValue("branch", branch.trim().toLowerCase());
+        }
+        if (batch != null && !batch.trim().isEmpty() && !"ALL".equalsIgnoreCase(batch.trim())) {
+            sql.append(" AND LOWER(COALESCE(batch, '')) = :batch");
+            params.addValue("batch", batch.trim().toLowerCase());
         }
 
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql, params);
+        sql.append(" ORDER BY student_name ASC LIMIT :limit");
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(sql.toString(), params);
         return ResponseEntity.ok(ApiResponse.success(rows));
     }
 

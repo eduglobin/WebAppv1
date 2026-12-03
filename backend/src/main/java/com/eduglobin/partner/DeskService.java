@@ -47,6 +47,7 @@ public class DeskService {
                 "JOIN profiles p ON slp.student_id = p.id " +
                 "WHERE slp.library_id = :libId " +
                 "AND (LOWER(COALESCE(slp.institute_id_number, '')) = :q " +
+                "  OR LOWER(COALESCE(slp.institute_id_number, '')) LIKE :qLike " +
                 "  OR LOWER(COALESCE(slp.institute_email, '')) = :q " +
                 "  OR LOWER(COALESCE(slp.phone_number, '')) = :q " +
                 "  OR LOWER(COALESCE(p.phone, '')) = :q " +

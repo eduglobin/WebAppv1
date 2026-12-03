@@ -74,13 +74,37 @@ public class StudentLibraryProfileUpsertService {
                 .addValue("customFields", customFieldsJson != null ? customFieldsJson : "{}")
         );
 
-        // Update pre-registration claim status if applicable
+        // Sync into owner_pre_registered_students so Owner Roster & Walk-In ID lookup always find this student
         if (idNum != null && !idNum.isBlank()) {
-            jdbc.update(
-                "UPDATE owner_pre_registered_students SET is_claimed = TRUE, claimed_at = NOW() " +
+            int updated = jdbc.update(
+                "UPDATE owner_pre_registered_students SET " +
+                "student_name = COALESCE(NULLIF(:fullName, ''), student_name), " +
+                "contact_number = COALESCE(NULLIF(:phone, ''), contact_number), " +
+                "email = COALESCE(NULLIF(:email, ''), email), " +
+                "branch = COALESCE(NULLIF(:branch, ''), branch), " +
+                "is_claimed = TRUE, claimed_at = COALESCE(claimed_at, NOW()) " +
                 "WHERE library_id = :lid AND LOWER(id_number) = LOWER(:idNum)",
-                new MapSqlParameterSource("lid", libraryId).addValue("idNum", idNum)
+                new MapSqlParameterSource()
+                    .addValue("lid", libraryId)
+                    .addValue("idNum", idNum.trim())
+                    .addValue("fullName", fullName)
+                    .addValue("phone", phone)
+                    .addValue("email", email)
+                    .addValue("branch", branch)
             );
+            if (updated == 0) {
+                jdbc.update(
+                    "INSERT INTO owner_pre_registered_students (library_id, id_number, student_name, contact_number, email, branch, is_active, is_claimed, claimed_at) " +
+                    "VALUES (:lid, :idNum, :fullName, :phone, :email, :branch, TRUE, TRUE, NOW())",
+                    new MapSqlParameterSource()
+                        .addValue("lid", libraryId)
+                        .addValue("idNum", idNum.trim())
+                        .addValue("fullName", fullName != null && !fullName.isBlank() ? fullName : "Student")
+                        .addValue("phone", phone)
+                        .addValue("email", email)
+                        .addValue("branch", branch)
+                );
+            }
         }
     }
 }
