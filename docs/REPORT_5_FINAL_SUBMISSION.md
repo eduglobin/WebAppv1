@@ -1,10 +1,9 @@
 # EduGlobin: High-Concurrency Library-Seat Allocation, Exam-Proximity Priority Scheduling, and Surge Protection Architecture
 ## Comparative Evaluation of Virtual Queues, Multi-Factor Fairness (Jain's Index), and Token-Bucket Congestion Control
 
-**Authors:** Aditya Yadav, Core Engineering Team  
+**Authors (Team Members):** Hirannya Mhaisbadwe (`12340950`), Aditya Jha (`12340090`), Sanjani Kumari (`12341890`), Amathul Azeez Sarah (`12340210`)  
 **Institution:** Department of Computer Science & Engineering, Indian Institute of Technology Bhilai (IIT Bhilai), India  
 **Faculty Advisor & Project Mentor:** Dr. Gagan Raj Gupta, Associate Professor, CSE, IIT Bhilai  
-**Contact Email:** `adityaj@iitbhilai.ac.in`  
 **Publication Track:** CSD Capstone Project — Theme: Booking Systems (Sub-themes 1, 4, and 6)  
 **Date:** November 2026  
 
