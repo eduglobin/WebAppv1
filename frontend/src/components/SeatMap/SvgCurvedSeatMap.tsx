@@ -32,9 +32,7 @@ export default function SvgCurvedSeatMap({
   const radius = 440;
 
   const handleSeatClick = (seat: Seat) => {
-    if (seat.status === 'AVAILABLE') {
-      onSelectSeat(seat);
-    }
+    onSelectSeat(seat);
   };
 
   return (
@@ -99,12 +97,12 @@ export default function SvgCurvedSeatMap({
       </div>
 
       {/* SVG VIEWPORT CONTAINER */}
-      <div className={`relative w-full aspect-square max-h-[640px] mx-auto rounded-2xl overflow-hidden border flex items-center justify-center ${
+      <div className={`relative w-full aspect-square max-h-[680px] mx-auto rounded-2xl overflow-hidden border flex items-center justify-center ${
         isDark ? 'bg-[#0f1117] border-slate-800/80 shadow-inner' : 'bg-[#fcfdfd] border-slate-200 shadow-inner'
       }`}>
         <svg
-          viewBox="0 0 1000 1000"
-          className="w-full h-full cursor-crosshair transition-transform duration-200"
+          viewBox="45 45 910 910"
+          className="w-full h-full select-none"
           style={{ transform: `scale(${zoom})`, transformOrigin: 'center center' }}
         >
           <defs>
@@ -231,13 +229,15 @@ export default function SvgCurvedSeatMap({
             const px = (seat.pos_x ?? 0.5) * 1000;
             const py = (seat.pos_y ?? 0.5) * 1000;
             const isSelected = selectedSeat?.id === seat.id;
-            const isBooked = seat.status === 'BOOKED' || seat.status === 'LOCKED' || seat.status === 'IN_USE';
+            const isHovered = hoveredSeat?.id === seat.id;
+            const isTempOut = seat.status === 'TEMPORARY_OUT';
+            const isBooked = seat.status === 'BOOKED' || seat.status === 'LOCKED' || seat.status === 'IN_USE' || (seat.status as string) === 'WAITING' || isTempOut;
             const isSofa = seat.is_sofa || seat.seatCode.startsWith('S');
 
             // Size: sofas are pills; chairs are circles or rounded squares
             const isBlockChair = seat.seatCode.startsWith('B');
-            const w = isSofa ? 32 : (isBlockChair ? 20 : 18);
-            const h = isSofa ? 18 : (isBlockChair ? 20 : 18);
+            const w = isSofa ? 36 : (isBlockChair ? 22 : 21);
+            const h = isSofa ? 20 : (isBlockChair ? 22 : 21);
 
             // Theme colors:
             // Purple for sofas (#5c6ac4), Teal/Emerald for chairs (#10b981)
@@ -248,6 +248,10 @@ export default function SvgCurvedSeatMap({
             if (isSelected) {
               fillColor = '#ffdb4d';
               strokeColor = '#f59e0b';
+              textColor = '#0f172a';
+            } else if (isTempOut) {
+              fillColor = '#f59e0b';
+              strokeColor = '#d97706';
               textColor = '#0f172a';
             } else if (isBooked) {
               fillColor = isDark ? '#1e293b' : '#cbd5e1';
@@ -262,11 +266,19 @@ export default function SvgCurvedSeatMap({
                 onClick={() => handleSeatClick(seat)}
                 onMouseEnter={() => setHoveredSeat(seat)}
                 onMouseLeave={() => setHoveredSeat(null)}
-                className={`transition-all duration-150 ${isBooked ? 'cursor-not-allowed opacity-40' : 'cursor-pointer hover:scale-125'}`}
+                className="cursor-pointer"
               >
-                {/* Selection Halo */}
-                {isSelected && (
-                  <circle cx="0" cy="0" r={isSofa ? 24 : 16} fill="none" stroke="#ffdb4d" strokeWidth="3" opacity="0.9" className="animate-pulse" />
+                {/* Static Selection / Hover Ring */}
+                {(isSelected || isHovered) && (
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r={isSofa ? 24 : 15}
+                    fill="none"
+                    stroke={isSelected ? '#ffdb4d' : '#f59e0b'}
+                    strokeWidth={isSelected ? 2.5 : 1.5}
+                    opacity={isSelected ? 0.95 : 0.7}
+                  />
                 )}
 
                 {/* Seat Shape */}
@@ -279,8 +291,7 @@ export default function SvgCurvedSeatMap({
                     rx={7}
                     fill={fillColor}
                     stroke={strokeColor}
-                    strokeWidth={isSelected ? 2 : 1}
-                    filter={isSelected ? 'drop-shadow(0px 0px 6px rgba(255,219,77,0.8))' : undefined}
+                    strokeWidth={isSelected || isHovered ? 2 : 1}
                   />
                 ) : isBlockChair ? (
                   <rect
@@ -291,8 +302,7 @@ export default function SvgCurvedSeatMap({
                     rx={5}
                     fill={fillColor}
                     stroke={strokeColor}
-                    strokeWidth={isSelected ? 2 : 1}
-                    filter={isSelected ? 'drop-shadow(0px 0px 6px rgba(255,219,77,0.8))' : undefined}
+                    strokeWidth={isSelected || isHovered ? 2 : 1}
                   />
                 ) : (
                   <circle
@@ -301,8 +311,7 @@ export default function SvgCurvedSeatMap({
                     r={w / 2}
                     fill={fillColor}
                     stroke={strokeColor}
-                    strokeWidth={isSelected ? 2 : 1}
-                    filter={isSelected ? 'drop-shadow(0px 0px 6px rgba(255,219,77,0.8))' : undefined}
+                    strokeWidth={isSelected || isHovered ? 2 : 1}
                   />
                 )}
 
@@ -311,7 +320,7 @@ export default function SvgCurvedSeatMap({
                   x="0"
                   y="2.5"
                   fill={textColor}
-                  fontSize={isSofa ? 7.5 : 6.5}
+                  fontSize={isSofa ? 8.5 : 7}
                   fontWeight="900"
                   textAnchor="middle"
                   pointerEvents="none"
@@ -323,27 +332,29 @@ export default function SvgCurvedSeatMap({
             );
           })}
         </svg>
+      </div>
 
-        {/* FLOATING HOVER TOOLTIP */}
-        {hoveredSeat && (
-          <div className={`absolute bottom-4 left-1/2 -translate-x-1/2 px-4 py-2 rounded-xl text-xs font-bold border shadow-2xl backdrop-blur-md pointer-events-none z-30 flex items-center gap-3 ${
-            isDark ? 'bg-[#0f172a]/95 border-amber-500/40 text-white' : 'bg-white/95 border-slate-300 text-slate-900'
-          }`}>
-            <span className="text-base">{hoveredSeat.is_sofa ? '🛋️' : '🪑'}</span>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-black text-amber-500">Seat {hoveredSeat.seatCode}</span>
+      {/* STATIC SELECTED / HOVERED SEAT BAR */}
+      <div className={`mt-3 px-4 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-xs ${
+        isDark ? 'bg-[#12192c] border-slate-800 text-slate-200' : 'bg-slate-50 border-slate-200 text-slate-800'
+      }`}>
+        {(selectedSeat || hoveredSeat) ? (() => {
+          const active = selectedSeat || hoveredSeat!;
+          return (
+            <>
+              <div className="flex items-center gap-2 font-bold">
+                <span>{active.is_sofa ? '🛋️' : '🪑'}</span>
+                <span className="text-amber-600 dark:text-[#ffdb4d] font-black">Seat {active.seatCode}</span>
                 <span>•</span>
-                <span className="text-[11px] font-semibold">
-                  {hoveredSeat.is_sofa ? 'Luxury Sofa' : hoveredSeat.seatCode.startsWith('T') ? 'Conference Table Chair' : hoveredSeat.seatCode.startsWith('P') ? 'Round Pod Chair' : hoveredSeat.seatCode.startsWith('B') ? 'Research Desk' : 'Reading Ring Chair'}
-                </span>
+                <span>{active.is_sofa ? 'Luxury Sofa' : active.seatCode.startsWith('T') ? 'Conference Table Chair' : active.seatCode.startsWith('P') ? 'Round Pod Chair' : active.seatCode.startsWith('B') ? 'Research Desk' : 'Reading Ring Chair'}</span>
               </div>
-              <div className="text-[10px] text-slate-400 font-normal">
-                {hoveredSeat.status === 'AVAILABLE' ? '🟢 Free Campus Pass Available' : '🔒 Currently occupied / reserved'}
-                {' • ⚡ High-Speed Campus LAN & Power'}
-              </div>
-            </div>
-          </div>
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                {active.status === 'AVAILABLE' ? '🟢 Available for booking' : `🔒 Status: ${active.status}`}
+              </span>
+            </>
+          );
+        })() : (
+          <span className="text-[11px] text-slate-400">Click any seat in the Round Hall blueprint to select or inspect it.</span>
         )}
       </div>
 
