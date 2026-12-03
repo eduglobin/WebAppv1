@@ -288,7 +288,9 @@ All generated logic, mathematical formulas (FairShare function and Jain's Index 
 ---
 
 ## Appendix A: Source Code and Repository
-* **Repository Link:** Private Academic Repository (IIT Bhilai GitLab / GitHub)
+* **Repository Link:** https://github.com/eduglobin/WebAppv1
+* **Video Demonstration (YouTube):** https://youtube.com/shorts/BjsqmDYRLHQ?feature=share
+* **Live Working Front-End URL:** http://10.1.75.40:3505/
 * **Directory Structure:**
   ```
   EduGlobin_v1/
