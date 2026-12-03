@@ -1,0 +1,36 @@
+name: library_72h
+seed: 7
+days: 3
+seats: 100
+slot_mode: custom              # custom = From/To | fixed = shifts below
+fixed_shifts:
+  - {name: Morning,   start: 6,  end: 12}
+  - {name: Afternoon, start: 12, end: 18}
+  - {name: Evening,   start: 18, end: 24}
+custom: {min_minutes: 30, initial_cap_minutes: 300}
+buffer_minutes: 5
+advance_booking_max_minutes: 120
+fixed_slot_cutoff_minutes: 30
+window_open_hour: 6            # daily flash crowd at 06:00
+flash_spread_s: 45
+flash_batch_window_s: 30       # FAIR policies collect flash requests for this long, then rank them
+cache_ttl_s: 2                 # stale availability view -> 409 collisions
+lock_ttl_s: 600
+retry_max: 2
+noshow_release_after_min: 20   # null = never reclaim
+queue: {offer_ttl_s: 120, decline_prob: 0.1, patience_min: [10, 60], show_prob: 0.95}
+temp_out: {per_booked_hour_min: 15, max_single_min: 30, max_total_min: 90, owner_release_prob: 0.6, mean_min: 12}
+overstay: {mean_min: 10}
+admin: {pushes_per_day: 3, walkins_per_day: 12, walkin_minutes: [60, 180], walkin_respects_queue: false}
+fair_weights: {exam: 100, attendance: 20, wait: 0.4, usage: 1.0}
+tiers:                          # 15 / 100 / 2000 concurrent tiers
+  T15:   {population: 150,  flash_spread_s: 300}
+  T100:  {population: 600,  flash_spread_s: 45}
+  T2000: {population: 8000, flash_spread_s: 30}
+personas:
+  EXAM_URGENT:    {share: 0.15, exam_days: [5, 14],  attendance: 0.92, habit: 0.95, flash_prob: 0.60, start_hour: [6, 9],   dur_mean_min: 240, checkout_prob: 0.97, overstay_prob: 0.10, queue_join_prob: 0.90, temp_out_per_hr: 0.5}
+  EXAM_LATER:     {share: 0.20, exam_days: [30, 90], attendance: 0.80, habit: 0.80, flash_prob: 0.35, start_hour: [7, 18],  dur_mean_min: 180, checkout_prob: 0.95, overstay_prob: 0.10, queue_join_prob: 0.70, temp_out_per_hr: 0.5}
+  REGULAR:        {share: 0.40, exam_days: null,     attendance: 0.75, habit: 0.65, flash_prob: 0.20, start_hour: [8, 20],  dur_mean_min: 150, checkout_prob: 0.93, overstay_prob: 0.12, queue_join_prob: 0.60, temp_out_per_hr: 0.6}
+  CASUAL:         {share: 0.15, exam_days: null,     attendance: 0.55, habit: 0.35, flash_prob: 0.05, start_hour: [10, 22], dur_mean_min: 90,  checkout_prob: 0.90, overstay_prob: 0.15, queue_join_prob: 0.40, temp_out_per_hr: 0.8}
+  CHRONIC_NOSHOW: {share: 0.07, exam_days: null,     attendance: 0.20, habit: 0.70, flash_prob: 0.50, start_hour: [6, 10],  dur_mean_min: 240, checkout_prob: 0.95, overstay_prob: 0.05, queue_join_prob: 0.80, temp_out_per_hr: 0.3}
+  BOT:            {share: 0.03, exam_days: null,     attendance: 0.03, habit: 1.00, flash_prob: 1.00, start_hour: [6, 8],   dur_mean_min: 300, checkout_prob: 1.00, overstay_prob: 0.00, queue_join_prob: 1.00, temp_out_per_hr: 0.0, bot: true, extra_requests: 4}
