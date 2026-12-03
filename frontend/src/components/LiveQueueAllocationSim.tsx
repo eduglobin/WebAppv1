@@ -95,7 +95,8 @@ function makeInitialQueue(startId: number): QueueStudent[] {
 export default function LiveQueueAllocationSim() {
   const [policy, setPolicy] = useState<Policy>('FAIR');
   const [running, setRunning] = useState(true);
-  const [speed, setSpeed] = useState<1 | 2 | 5>(2);
+  const [speed, setSpeed] = useState<1 | 2 | 5 | 36>(2);
+  const [presentationMode, setPresentationMode] = useState(false);
   const [tick, setTick] = useState(10);
   const [seats, setSeats] = useState<SimSeat[]>(() => makeInitialSeats());
   const [queue, setQueue] = useState<QueueStudent[]>(() => makeInitialQueue(100));
@@ -249,8 +250,17 @@ export default function LiveQueueAllocationSim() {
 
   useEffect(() => {
     if (!running) return;
-    const ms = speed === 5 ? 450 : speed === 2 ? 900 : 1600;
-    const timer = setInterval(stepSimulation, ms);
+    if (presentationMode && tick >= 4320) {
+      setRunning(false);
+      return;
+    }
+    const ms = speed === 36 ? 250 : speed === 5 ? 450 : speed === 2 ? 900 : 1600;
+    const stepsPerTick = speed === 36 ? 9 : 1; // 9 sim-mins every 250ms = 36 sim-mins/sec -> 4320 mins (72h) in 120s
+    const timer = setInterval(() => {
+      for (let i = 0; i < stepsPerTick; i++) {
+        stepSimulation();
+      }
+    }, ms);
     return () => clearInterval(timer);
   });
 
@@ -299,9 +309,21 @@ export default function LiveQueueAllocationSim() {
 
   const resetSim = () => {
     setTick(10);
+    setPresentationMode(false);
+    setSpeed(2);
     setSeats(makeInitialSeats());
     setQueue(makeInitialQueue(100));
     setEvents([{ tick: 10, kind: 'INFO', text: 'Simulation reset.' }]);
+  };
+
+  const startPresentation2Min = () => {
+    setTick(0);
+    setSeats(makeInitialSeats());
+    setQueue(makeInitialQueue(100));
+    setPresentationMode(true);
+    setSpeed(36);
+    setRunning(true);
+    setEvents([{ tick: 0, kind: 'INFO', text: '🎬 2-Min Presentation Mode started: replaying 72h (4,320m) in 120s!' }]);
   };
 
   const occupiedCount = seats.filter((s) => s.state === 'IN_USE' || s.state === 'OFFERED').length;
@@ -314,14 +336,32 @@ export default function LiveQueueAllocationSim() {
             Live Queue &amp; Allocation Simulator
           </span>
           <h2 className="text-xl font-black text-white mt-1.5">
-            How Queue Allocation Works in Real Time (t = {tick}m)
+            How Queue Allocation Works in Real Time (Day {Math.min(3, Math.floor(tick / 1440) + 1)}/3 · {String(Math.floor((tick % 1440) / 60)).padStart(2, '0')}:{String(tick % 60).padStart(2, '0')})
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
             Watch how seats vacate, pass the 5-minute buffer, and rank waiting students under <strong className="text-white">{policy}</strong>.
           </p>
+          {presentationMode && (
+            <div className="mt-2 max-w-md space-y-1">
+              <div className="flex justify-between text-[10px] font-mono text-amber-300">
+                <span>🎬 2-Min Presentation (72h Replay)</span>
+                <span>{Math.min(100, Math.round((tick / 4320) * 100))}% ({Math.round((tick / 4320) * 120)}s / 120s)</span>
+              </div>
+              <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                <div className="h-full bg-[#ffdb4d] transition-all" style={{ width: `${Math.min(100, (tick / 4320) * 100)}%` }} />
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={startPresentation2Min}
+            className="px-3.5 py-1.5 rounded-xl text-xs font-black bg-gradient-to-r from-[#ffdb4d] to-amber-400 text-slate-950 shadow-md cursor-pointer hover:from-amber-300 hover:to-amber-400"
+          >
+            🎬 2-Min Demo (72h)
+          </button>
           {(['FAIR', 'FAIR_PAPER', 'FCFS'] as Policy[]).map((p) => (
             <button
               key={p}
@@ -354,7 +394,10 @@ export default function LiveQueueAllocationSim() {
           </button>
           <button
             type="button"
-            onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 5 : 1))}
+            onClick={() => {
+              setPresentationMode(false);
+              setSpeed((s) => (s === 1 ? 2 : s === 2 ? 5 : 1));
+            }}
             className="px-3 py-1.5 rounded-xl text-xs font-mono font-bold bg-slate-800 text-amber-300 border border-slate-700 cursor-pointer"
           >
             {speed}x

@@ -32,8 +32,13 @@ java -Dspring.profiles.active=sim -Dsim.time-scale=48 -Dsim.job.delay.ms=1250 -j
 ```
 Export k6 stages & plans from `schedule.json`, seed tokens, and run `k6`:
 ```bash
+# Stress run (72h in 90 real minutes, SCALE=48)
 python sim/export_k6.py --schedule results/x/schedule.json --out results/x_k6 --scale 48
 k6 run --out json=results/x_k6/k6_raw.json -e BASE_URL=http://localhost:8080 -e LIB_ID=<LIB_UUID> -e SEAT_IDS='["<SEAT_UUID>",...]' -e SCALE=48 sim/k6_replay.js
+
+# 2-Minute Live Presentation Demo (72h in 120 real seconds, SCALE=2160)
+python sim/export_k6.py --schedule results/x/schedule.json --out results/x_k6_2m --scale 2160
+k6 run -e BASE_URL=http://localhost:8080 -e LIB_ID=<LIB_UUID> -e SEAT_IDS='["<SEAT_UUID>",...]' -e SCALE=2160 sim/k6_replay.js
 ```
 
 ### 5. Post-Run DB Audit & Coverage Check
