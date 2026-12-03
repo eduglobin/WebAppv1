@@ -65,6 +65,10 @@ desktop.ini
 *.log
 logs/
 scratch/
+results/
+__pycache__/
+*.pyc
+.pytest_cache/
 *.aux
 *.toc
 *.out
