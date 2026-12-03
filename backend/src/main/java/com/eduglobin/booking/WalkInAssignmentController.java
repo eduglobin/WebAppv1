@@ -41,4 +41,28 @@ public class WalkInAssignmentController {
         Map<String, Object> result = walkInAssignmentService.assignWalkIn(req, assignedById);
         return ResponseEntity.ok(ApiResponse.success(result));
     }
+
+    /**
+     * Pre-check Offline CRM Walk-In seat conflicts against flexible/upcoming bookings.
+     * POST /api/v1/partner/libraries/{libraryId}/walk-in/check-conflict
+     */
+    @PostMapping("/libraries/{libraryId}/walk-in/check-conflict")
+    @PreAuthorize("hasAnyRole('LIBRARY_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> checkWalkInConflict(
+            @PathVariable UUID libraryId,
+            @RequestBody Map<String, Object> req) {
+        String seatCode = req.get("seatCode") != null ? req.get("seatCode").toString().trim() : "";
+        java.time.Instant startTime = req.get("startTime") != null && !req.get("startTime").toString().isBlank()
+                ? java.time.Instant.parse(req.get("startTime").toString())
+                : java.time.Instant.now();
+        int durationMinutes = req.get("durationMinutes") != null
+                ? Integer.parseInt(req.get("durationMinutes").toString())
+                : (req.get("durationHours") != null ? Integer.parseInt(req.get("durationHours").toString()) * 60 : 240);
+        java.time.Instant endTime = req.get("endTime") != null && !req.get("endTime").toString().isBlank()
+                ? java.time.Instant.parse(req.get("endTime").toString())
+                : startTime.plus(durationMinutes, java.time.temporal.ChronoUnit.MINUTES);
+
+        Map<String, Object> res = walkInAssignmentService.checkWalkInConflict(libraryId, seatCode, startTime, endTime);
+        return ResponseEntity.ok(ApiResponse.success(res));
+    }
 }

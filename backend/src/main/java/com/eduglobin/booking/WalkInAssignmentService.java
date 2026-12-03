@@ -194,6 +194,11 @@ public class WalkInAssignmentService {
             }
             Instant validUntil = now.plus(durationHours, ChronoUnit.HOURS);
 
+            Map<String, Object> conflict = checkWalkInConflict(libraryId, seatCode, now, validUntil);
+            if (Boolean.TRUE.equals(conflict.get("hasConflict")) && !Boolean.TRUE.equals(req.get("allowPartialUntilConflict"))) {
+                throw new EduGlobinException(String.valueOf(conflict.get("conflictMessage")));
+            }
+
             // Get student ID
             UUID studentId = jdbcTemplate.queryForObject(
                     "SELECT student_id FROM student_library_profiles WHERE id = :profileId",
@@ -394,5 +399,86 @@ public class WalkInAssignmentService {
                 .addValue("branch", branch)
                 .addValue("year", year)
                 .addValue("gender", gender), UUID.class);
+    }
+
+    public Map<String, Object> checkWalkInConflict(UUID libraryId, String seatCode, Instant startTime, Instant endTime) {
+        if (seatCode == null || seatCode.isBlank()) {
+            return Map.of("hasConflict", false, "alternativeSeats", List.of());
+        }
+        List<Map<String, Object>> seats = jdbcTemplate.queryForList(
+                "SELECT id, seat_code FROM seat_desks WHERE library_id = :libId AND seat_code = :code LIMIT 1",
+                new MapSqlParameterSource("libId", libraryId).addValue("code", seatCode.trim())
+        );
+        if (seats.isEmpty()) {
+            return Map.of("hasConflict", false, "seatCode", seatCode, "alternativeSeats", List.of());
+        }
+        UUID seatId = (UUID) seats.get(0).get("id");
+
+        List<Map<String, Object>> overlaps = jdbcTemplate.queryForList("""
+                SELECT b.id, b.valid_from, b.valid_until, b.status,
+                       COALESCE(NULLIF(p.full_name, ''), NULLIF(slp.full_name, ''), 'Student') AS student_name
+                FROM bookings b
+                LEFT JOIN profiles p ON b.student_id = p.id
+                LEFT JOIN student_library_profiles slp ON b.student_id = slp.student_id AND b.library_id = slp.library_id
+                WHERE b.seat_id = :seatId
+                  AND b.status IN ('BOOKED', 'IN_USE', 'LOCKED')
+                  AND b.valid_from < :winEnd AND b.valid_until > :winStart
+                ORDER BY b.valid_from ASC
+                """, new MapSqlParameterSource()
+                .addValue("seatId", seatId)
+                .addValue("winStart", java.sql.Timestamp.from(startTime))
+                .addValue("winEnd", java.sql.Timestamp.from(endTime)));
+
+        List<Map<String, Object>> alternatives = jdbcTemplate.queryForList("""
+                SELECT sd.id, sd.seat_code, sd.seat_type
+                FROM seat_desks sd
+                WHERE sd.library_id = :libId
+                  AND sd.id <> :seatId
+                  AND COALESCE(sd.allocation_type, 'NON_RESERVED') <> 'RESERVED'
+                  AND COALESCE(sd.current_status, 'AVAILABLE') <> 'MAINTENANCE'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM bookings b
+                      WHERE b.seat_id = sd.id
+                        AND b.status IN ('BOOKED', 'IN_USE', 'LOCKED')
+                        AND b.valid_from < :winEnd AND b.valid_until > :winStart
+                  )
+                ORDER BY sd.seat_code ASC
+                LIMIT 6
+                """, new MapSqlParameterSource()
+                .addValue("libId", libraryId)
+                .addValue("seatId", seatId)
+                .addValue("winStart", java.sql.Timestamp.from(startTime))
+                .addValue("winEnd", java.sql.Timestamp.from(endTime)));
+
+        if (overlaps.isEmpty()) {
+            return Map.of(
+                    "hasConflict", false,
+                    "seatCode", seatCode,
+                    "alternativeSeats", alternatives
+            );
+        }
+
+        Map<String, Object> first = overlaps.get(0);
+        java.sql.Timestamp cFrom = (java.sql.Timestamp) first.get("valid_from");
+        java.sql.Timestamp cUntil = (java.sql.Timestamp) first.get("valid_until");
+        String bookedBy = String.valueOf(first.get("student_name"));
+        long freeMins = Math.max(0, java.time.Duration.between(startTime, cFrom.toInstant()).toMinutes());
+
+        java.time.format.DateTimeFormatter tf = java.time.format.DateTimeFormatter.ofPattern("hh:mm a")
+                .withZone(java.time.ZoneId.of("Asia/Kolkata"));
+        String msg = "Seat " + seatCode + " is already booked by " + bookedBy +
+                " from " + tf.format(cFrom.toInstant()) + " to " + tf.format(cUntil.toInstant()) +
+                (freeMins > 0 ? " (free only until " + tf.format(cFrom.toInstant()) + ")." : " (currently occupied).");
+
+        Map<String, Object> res = new java.util.LinkedHashMap<>();
+        res.put("hasConflict", true);
+        res.put("seatCode", seatCode);
+        res.put("bookedByName", bookedBy);
+        res.put("conflictStart", cFrom.toInstant().toString());
+        res.put("conflictEnd", cUntil.toInstant().toString());
+        res.put("freeMinutesBeforeConflict", freeMins);
+        res.put("conflictMessage", msg);
+        res.put("alternativeSeats", alternatives);
+        return res;
     }
 }
