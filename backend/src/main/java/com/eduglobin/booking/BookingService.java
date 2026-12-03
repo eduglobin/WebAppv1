@@ -702,6 +702,7 @@ public class BookingService {
         UUID seatId = (UUID) booking.get("seat_id");
         int awayMins = (maxAwayMinutes != null && maxAwayMinutes > 0) ? maxAwayMinutes : 45;
         Instant now = Instant.now();
+        String returnCode = String.format("%04d", new java.security.SecureRandom().nextInt(10000));
 
         String updateBookingSql = """
             UPDATE bookings
@@ -709,6 +710,7 @@ public class BookingService {
                 stepped_out_at = :steppedOutAt,
                 stepped_out_reason = :reason,
                 max_away_minutes = :maxAwayMinutes,
+                temp_out_return_code = :returnCode,
                 away_warning_notified_at = NULL
             WHERE id = :id
             """;
@@ -717,6 +719,7 @@ public class BookingService {
                 .addValue("steppedOutAt", Timestamp.from(now))
                 .addValue("reason", reason)
                 .addValue("maxAwayMinutes", awayMins)
+                .addValue("returnCode", returnCode)
                 .addValue("id", bookingId));
 
         if (seatId != null) {
@@ -737,65 +740,87 @@ public class BookingService {
                 "steppedOutAt", now.toString(),
                 "reason", reason,
                 "maxAwayMinutes", awayMins,
-                "message", "Temporary out logged. Please return within " + awayMins + " minutes."
+                "returnCode", returnCode,
+                "message", "Temporary out logged. Show 4-digit Step-In Code " + returnCode + " at the library desk when returning within " + awayMins + " minutes."
         );
     }
 
     /**
-     * Module 68: Mark Student Returned Back
+     * Module 68: Student self-return is gated; library staff/owner must validate the 4-digit Step-In Code.
      */
     @Transactional
     public Map<String, Object> markReturnBack(UUID bookingId, String studentIdStr) {
-        String selectSql = "SELECT id, student_id, library_id, seat_id, status, is_temporarily_out, stepped_out_at FROM bookings WHERE id = :id";
-        Map<String, Object> booking;
-        try {
-            booking = jdbcTemplate.queryForMap(selectSql, new MapSqlParameterSource("id", bookingId));
-        } catch (Exception e) {
-            throw new EduGlobinException("Booking not found: " + bookingId);
+        throw new EduGlobinException("Please present your 4-digit Step-In Code at the library desk/gate to check back in.");
+    }
+
+    /**
+     * Module 68b: Library Staff / Owner validates the student's 4-digit Step-In Code to resume IN_USE.
+     */
+    @Transactional
+    public Map<String, Object> verifyStepInByCode(UUID libraryId, UUID bookingId, String code, String staffOrOwnerId) {
+        String cleanCode = code != null ? code.trim() : "";
+        if (!cleanCode.matches("\\d{4}")) {
+            throw new EduGlobinException("Please enter a valid 4-digit Step-In Code.");
         }
 
-        Object rawStudentId = booking.get("student_id");
-        if (rawStudentId == null || !rawStudentId.toString().equalsIgnoreCase(studentIdStr)) {
-            throw new EduGlobinException("Access denied: Not your booking.");
+        String selectSql = bookingId != null
+                ? "SELECT b.id, b.student_id, b.library_id, b.seat_id, b.status, b.is_temporarily_out, b.stepped_out_at, b.temp_out_return_code, sd.seat_code, COALESCE(p.full_name, 'Student') AS student_name " +
+                  "FROM bookings b JOIN seat_desks sd ON b.seat_id = sd.id LEFT JOIN profiles p ON b.student_id = p.id " +
+                  "WHERE b.id = :bookingId AND b.library_id = :libraryId AND COALESCE(b.is_temporarily_out, FALSE) = TRUE"
+                : "SELECT b.id, b.student_id, b.library_id, b.seat_id, b.status, b.is_temporarily_out, b.stepped_out_at, b.temp_out_return_code, sd.seat_code, COALESCE(p.full_name, 'Student') AS student_name " +
+                  "FROM bookings b JOIN seat_desks sd ON b.seat_id = sd.id LEFT JOIN profiles p ON b.student_id = p.id " +
+                  "WHERE b.library_id = :libraryId AND COALESCE(b.is_temporarily_out, FALSE) = TRUE AND b.temp_out_return_code = :code " +
+                  "ORDER BY b.stepped_out_at DESC LIMIT 1";
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(selectSql, new MapSqlParameterSource()
+                .addValue("libraryId", libraryId)
+                .addValue("bookingId", bookingId)
+                .addValue("code", cleanCode));
+
+        if (rows.isEmpty()) {
+            throw new EduGlobinException("Invalid 4-digit Step-In Code or no active Temporary Step-Out booking found.");
         }
 
-        UUID libraryId = (UUID) booking.get("library_id");
+        Map<String, Object> booking = rows.get(0);
+        String expectedCode = booking.get("temp_out_return_code") != null ? String.valueOf(booking.get("temp_out_return_code")).trim() : "";
+        if (!cleanCode.equals(expectedCode)) {
+            throw new EduGlobinException("Incorrect 4-digit Step-In Code. Ask the student for the code shown on their pass.");
+        }
+
+        UUID resolvedBookingId = (UUID) booking.get("id");
         UUID seatId = (UUID) booking.get("seat_id");
-
         Timestamp steppedOutAtTs = (Timestamp) booking.get("stepped_out_at");
-        long awayMinutes = 0;
-        if (steppedOutAtTs != null) {
-            awayMinutes = ChronoUnit.MINUTES.between(steppedOutAtTs.toInstant(), Instant.now());
-        }
+        long awayMinutes = steppedOutAtTs != null ? ChronoUnit.MINUTES.between(steppedOutAtTs.toInstant(), Instant.now()) : 0;
 
-        String updateBookingSql = """
+        jdbcTemplate.update("""
             UPDATE bookings
             SET is_temporarily_out = FALSE,
                 stepped_out_at = NULL,
                 stepped_out_reason = NULL,
+                temp_out_return_code = NULL,
                 away_warning_notified_at = NULL
             WHERE id = :id
-            """;
-
-        jdbcTemplate.update(updateBookingSql, new MapSqlParameterSource("id", bookingId));
+            """, new MapSqlParameterSource("id", resolvedBookingId));
 
         if (seatId != null) {
             jdbcTemplate.update("UPDATE seat_desks SET current_status = 'IN_USE' WHERE id = :seatId",
                     new MapSqlParameterSource("seatId", seatId));
-            if (libraryId != null) {
-                try {
-                    broadcaster.broadcastSeatUpdate(libraryId, seatId, "IN_USE");
-                } catch (Exception ignored) {}
-            }
+            try {
+                broadcaster.broadcastSeatUpdate(libraryId, seatId, "IN_USE");
+            } catch (Exception ignored) {}
         }
 
-        logAudit(studentIdStr, "RETURN_BACK", "BOOKINGS", bookingId, "{\"awayMinutes\":" + awayMinutes + "}", "Student returned back after " + awayMinutes + " minutes");
+        logAudit(staffOrOwnerId, "RETURN_BACK_VERIFIED", "BOOKINGS", resolvedBookingId,
+                "{\"awayMinutes\":" + awayMinutes + ",\"verifiedBy\":\"" + staffOrOwnerId + "\"}",
+                "Library verified 4-digit Step-In Code; student returned after " + awayMinutes + " minutes");
 
         return Map.of(
-                "bookingId", bookingId,
+                "bookingId", resolvedBookingId,
+                "seatCode", String.valueOf(booking.get("seat_code")),
+                "studentName", String.valueOf(booking.get("student_name")),
                 "status", "IN_USE",
                 "awayMinutes", awayMinutes,
-                "message", "Welcome back! Your seat is active."
+                "message", "Step-In verified! " + booking.get("student_name") + " is back on Seat " + booking.get("seat_code") + "."
         );
     }
 

@@ -245,6 +245,7 @@ public class BookingController {
         
         List<Map<String, Object>> activeBookings = jdbcTemplate.query(
                 "SELECT b.id, b.booking_reference, b.status, b.valid_from, b.valid_until, b.vacate_token, " +
+                "COALESCE(b.is_temporarily_out, FALSE) AS is_temporarily_out, b.stepped_out_at, b.max_away_minutes, b.temp_out_return_code, " +
                 "sd.seat_code, l.name as library_name, l.city " +
                 "FROM bookings b " +
                 "JOIN seat_desks sd ON b.seat_id = sd.id " +
@@ -263,6 +264,10 @@ public class BookingController {
                     map.put("libraryName", rs.getString("library_name"));
                     map.put("libraryCity", rs.getString("city"));
                     map.put("vacateToken", rs.getString("vacate_token"));
+                    map.put("isTemporarilyOut", rs.getBoolean("is_temporarily_out"));
+                    map.put("steppedOutAt", rs.getTimestamp("stepped_out_at"));
+                    map.put("maxAwayMinutes", rs.getObject("max_away_minutes"));
+                    map.put("tempOutReturnCode", rs.getString("temp_out_return_code"));
                     return map;
                 }
         );
@@ -459,17 +464,17 @@ public class BookingController {
         String nextBookingSql = "SELECT MIN(valid_from) FROM bookings WHERE seat_id = :seatId AND status IN ('BOOKED', 'IN_USE', 'LOCKED') AND valid_from >= :validUntil";
         java.sql.Timestamp nextStart = jdbcTemplate.queryForObject(nextBookingSql, new MapSqlParameterSource("seatId", seatId).addValue("validUntil", validUntil), java.sql.Timestamp.class);
 
-        long freeMins = 360;
+        long freeMins = 240;
         if (nextStart != null) {
             freeMins = Math.max(0, (nextStart.getTime() - validUntil.getTime()) / (60 * 1000));
         }
 
-        long elapsedMins = (System.currentTimeMillis() - validFrom.getTime()) / (60 * 1000);
+        long elapsedMins = Math.max(0, (System.currentTimeMillis() - validFrom.getTime()) / (60 * 1000));
         long ceilingRemaining = Math.max(0, 360 - elapsedMins);
+        long maxExtendMinutes = Math.max(0, Math.min(240L, Math.min(freeMins, ceilingRemaining)));
 
-        long recommendedMins = Math.min(freeMins, ceilingRemaining);
-        if (recommendedMins <= 0) recommendedMins = 30;
-        else if (recommendedMins > 180) recommendedMins = 120;
+        long recommendedMins = Math.min(maxExtendMinutes, 120L);
+        if (recommendedMins <= 0 && maxExtendMinutes > 0) recommendedMins = maxExtendMinutes;
 
         Map<String, Object> res = new LinkedHashMap<>();
         res.put("bookingId", bookingId);
@@ -477,6 +482,8 @@ public class BookingController {
         res.put("validUntil", validUntil);
         res.put("seatFreeMinutes", freeMins);
         res.put("ceilingRemainingMinutes", ceilingRemaining);
+        res.put("maxExtendMinutes", maxExtendMinutes);
+        res.put("nextBookingStartsAt", nextStart != null ? nextStart.toInstant().toString() : null);
         res.put("recommendedExtensionMinutes", recommendedMins);
 
         return ResponseEntity.ok(ApiResponse.success(res));
@@ -598,7 +605,7 @@ public class BookingController {
 
     /**
      * POST /api/v1/bookings/{id}/return-back
-     * Student marks themselves returned back from temporary out
+     * Student self-return is gated; directs student to library 4-digit validation
      */
     @PostMapping("/bookings/{id}/return-back")
     @PreAuthorize("hasRole('STUDENT')")
@@ -607,6 +614,25 @@ public class BookingController {
             @AuthenticationPrincipal Jwt jwt) {
         String studentId = UserPrincipal.getUserId(jwt);
         Map<String, Object> res = bookingService.markReturnBack(id, studentId);
+        return ResponseEntity.ok(ApiResponse.success(res));
+    }
+
+    /**
+     * POST /api/v1/partner/libraries/{libraryId}/verify-step-in
+     * Library Owner / Staff validates student's 4-digit Step-In Code to resume IN_USE
+     */
+    @PostMapping("/partner/libraries/{libraryId}/verify-step-in")
+    @PreAuthorize("hasAnyRole('LIBRARY_OWNER', 'STAFF', 'SUPER_ADMIN')")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> verifyStepIn(
+            @PathVariable UUID libraryId,
+            @RequestBody Map<String, Object> body,
+            @AuthenticationPrincipal Jwt jwt) {
+        String staffOrOwnerId = UserPrincipal.getUserId(jwt);
+        UUID bookingId = body.get("bookingId") != null && !body.get("bookingId").toString().isBlank()
+                ? UUID.fromString(body.get("bookingId").toString())
+                : null;
+        String code = body.get("code") != null ? body.get("code").toString() : "";
+        Map<String, Object> res = bookingService.verifyStepInByCode(libraryId, bookingId, code, staffOrOwnerId);
         return ResponseEntity.ok(ApiResponse.success(res));
     }
 
