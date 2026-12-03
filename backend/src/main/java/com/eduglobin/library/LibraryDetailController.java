@@ -386,6 +386,108 @@ public class LibraryDetailController {
         }
     }
 
+    @PostMapping("/{idOrSlug}/seat-conflict-suggestions")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getSeatConflictSuggestions(
+            @PathVariable String idOrSlug,
+            @RequestBody Map<String, Object> body) {
+        UUID libraryId = resolveLibraryId(idOrSlug);
+        UUID seatId = UUID.fromString(String.valueOf(body.get("seatId")));
+        Instant start = Instant.parse(String.valueOf(body.get("startTime")));
+        Instant end = Instant.parse(String.valueOf(body.get("endTime")));
+
+        String seatCode = jdbcTemplate.queryForObject(
+                "SELECT seat_code FROM seat_desks WHERE id = :seatId",
+                new MapSqlParameterSource("seatId", seatId),
+                String.class);
+
+        List<Map<String, Object>> overlaps = jdbcTemplate.queryForList("""
+                SELECT b.valid_from, b.valid_until, b.status
+                FROM bookings b
+                WHERE b.seat_id = :seatId
+                  AND b.status IN ('BOOKED', 'IN_USE', 'LOCKED')
+                  AND b.valid_from < :winEnd AND b.valid_until > :winStart
+                ORDER BY b.valid_from ASC
+                """, new MapSqlParameterSource()
+                .addValue("seatId", seatId)
+                .addValue("winStart", java.sql.Timestamp.from(start))
+                .addValue("winEnd", java.sql.Timestamp.from(end)));
+
+        long requestedMins = Math.max(1, java.time.Duration.between(start, end).toMinutes());
+        long freeMinutesBeforeConflict = requestedMins;
+        String conflictStart = null;
+        String conflictEnd = null;
+        String freeAfterTime = null;
+
+        if (!overlaps.isEmpty()) {
+            java.sql.Timestamp firstFrom = (java.sql.Timestamp) overlaps.get(0).get("valid_from");
+            java.sql.Timestamp lastUntil = (java.sql.Timestamp) overlaps.get(overlaps.size() - 1).get("valid_until");
+            conflictStart = firstFrom.toInstant().toString();
+            conflictEnd = lastUntil.toInstant().toString();
+            freeMinutesBeforeConflict = Math.max(0, java.time.Duration.between(start, firstFrom.toInstant()).toMinutes());
+            if (lastUntil.toInstant().isBefore(end)) {
+                freeAfterTime = lastUntil.toInstant().toString();
+            }
+        }
+
+        List<Map<String, Object>> fullAlternatives = jdbcTemplate.queryForList("""
+                SELECT sd.id, sd.seat_code, sd.seat_type, COALESCE(sd.is_girls_only, FALSE) AS is_girls_only
+                FROM seat_desks sd
+                WHERE sd.library_id = :libraryId
+                  AND sd.id <> :seatId
+                  AND COALESCE(sd.allocation_type, 'NON_RESERVED') <> 'RESERVED'
+                  AND COALESCE(sd.current_status, 'AVAILABLE') <> 'MAINTENANCE'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM bookings b
+                      WHERE b.seat_id = sd.id
+                        AND b.status IN ('BOOKED', 'IN_USE', 'LOCKED')
+                        AND b.valid_from < :winEnd AND b.valid_until > :winStart
+                  )
+                ORDER BY sd.seat_code ASC
+                LIMIT 6
+                """, new MapSqlParameterSource()
+                .addValue("libraryId", libraryId)
+                .addValue("seatId", seatId)
+                .addValue("winStart", java.sql.Timestamp.from(start))
+                .addValue("winEnd", java.sql.Timestamp.from(end)));
+
+        List<Map<String, Object>> partialSeatsNow = Collections.emptyList();
+        if (fullAlternatives.isEmpty()) {
+            partialSeatsNow = jdbcTemplate.queryForList("""
+                    SELECT sd.id, sd.seat_code,
+                           (SELECT MIN(b2.valid_from) FROM bookings b2
+                            WHERE b2.seat_id = sd.id AND b2.status IN ('BOOKED', 'IN_USE', 'LOCKED')
+                              AND b2.valid_from > :winStart AND b2.valid_from < :winEnd) AS next_booked_at
+                    FROM seat_desks sd
+                    WHERE sd.library_id = :libraryId
+                      AND COALESCE(sd.allocation_type, 'NON_RESERVED') <> 'RESERVED'
+                      AND COALESCE(sd.current_status, 'AVAILABLE') <> 'MAINTENANCE'
+                      AND NOT EXISTS (
+                          SELECT 1 FROM bookings b
+                          WHERE b.seat_id = sd.id
+                            AND b.status IN ('BOOKED', 'IN_USE', 'LOCKED')
+                            AND b.valid_from <= :winStart AND b.valid_until > :winStart
+                      )
+                    ORDER BY sd.seat_code ASC
+                    LIMIT 4
+                    """, new MapSqlParameterSource()
+                    .addValue("libraryId", libraryId)
+                    .addValue("winStart", java.sql.Timestamp.from(start))
+                    .addValue("winEnd", java.sql.Timestamp.from(end)));
+        }
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("seatId", seatId);
+        res.put("seatCode", seatCode);
+        res.put("requestedMinutes", requestedMins);
+        res.put("freeMinutesBeforeConflict", freeMinutesBeforeConflict);
+        res.put("conflictStart", conflictStart);
+        res.put("conflictEnd", conflictEnd);
+        res.put("freeAfterTime", freeAfterTime);
+        res.put("alternativeSeatsForFullWindow", fullAlternatives);
+        res.put("partialSeatsNow", partialSeatsNow);
+        return ResponseEntity.ok(ApiResponse.success(res));
+    }
+
     private String resolveResourceStatus(String type, UUID resourceId, UUID shiftId, String baseStatus) {
         // A. Check lock first via ResourceLockService
         if (resourceLockService.isLocked(type, resourceId)) {
