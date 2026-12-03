@@ -148,6 +148,7 @@ export default function LibraryDetailPage() {
   const [instituteTimeMode, setInstituteTimeMode] = useState<'PRESET' | 'CUSTOM' | 'SHIFT'>('SHIFT');
   const [queueJoining, setQueueJoining] = useState(false);
   const [queueStatusMsg, setQueueStatusMsg] = useState<string | null>(null);
+  const [seatConflictSuggestion, setSeatConflictSuggestion] = useState<any | null>(null);
 
   // Real-time STOMP / WebSocket & live polling hook for instant seat status updates
   useSeatMapUpdates(
@@ -208,12 +209,12 @@ export default function LibraryDetailPage() {
         hh = isNaN(parts[0]) ? 9 : parts[0];
         min = isNaN(parts[1]) ? 0 : parts[1];
       } else if (dateOffset === 0) {
-        const rounded = new Date(Math.ceil((now.getTime() + 5 * 60000) / (15 * 60000)) * (15 * 60000));
-        hh = rounded.getHours();
-        min = rounded.getMinutes();
+        const twoMinsAhead = new Date(now.getTime() + 2 * 60000);
+        hh = twoMinsAhead.getHours();
+        min = twoMinsAhead.getMinutes();
       }
       const start = new Date(baseDate.getFullYear(), baseDate.getMonth(), baseDate.getDate(), hh, min, 0, 0);
-      const dur = isInst ? flexibleDurationMinutes : customDurationMinutes;
+      const dur = Math.min(360, isInst ? flexibleDurationMinutes : customDurationMinutes);
       const end = new Date(start.getTime() + dur * 60000);
       return {
         dateStr,
@@ -222,7 +223,7 @@ export default function LibraryDetailPage() {
         startIso: start.toISOString(),
         endIso: end.toISOString(),
         durationMinutes: dur,
-        isPastStart: start.getTime() < now.getTime() - 5 * 60000,
+        isPastStart: dateOffset === 0 && start.getTime() < now.getTime() + 2 * 60000 - 30000,
         isPastEnd: end.getTime() <= now.getTime(),
       };
     }
@@ -605,13 +606,13 @@ export default function LibraryDetailPage() {
   const [savedProfile, setSavedProfile] = useState<any>(null);
 
   const [instituteForm, setInstituteForm] = useState({
-    collegeEmail: 'student@iitbhilai.ac.in',
-    collegeIdNumber: 'IITB-2026-CS101',
-    fullName: 'IIT Bhilai Scholar',
-    phone: '+91 98765 43210',
+    collegeEmail: '',
+    collegeIdNumber: '',
+    fullName: '',
+    phone: '',
     studentAge: 20,
-    degreeProgram: 'B.Tech',
-    branchDepartment: 'Computer Science & Engineering',
+    degreeProgram: '',
+    branchDepartment: '',
     gender: 'FEMALE' as 'FEMALE' | 'MALE' | 'OTHER',
   });
   const [instituteError, setInstituteError] = useState<string | null>(null);
@@ -631,7 +632,21 @@ export default function LibraryDetailPage() {
       return;
     }
 
-    if (seat.status !== 'AVAILABLE') return;
+    if (seat.status !== 'AVAILABLE') {
+      const win = computeBookingWindow();
+      try {
+        const { data } = await api.post(`/api/v1/libraries/${id}/seat-conflict-suggestions`, {
+          seatId: seat.id,
+          startTime: win.startIso,
+          endTime: win.endIso,
+        });
+        if (data?.success && data.data) {
+          setSeatConflictSuggestion(data.data);
+        }
+      } catch (_) {}
+      return;
+    }
+    setSeatConflictSuggestion(null);
 
     if (seat.is_girls_only) {
       const currentGender = (instituteForm.gender || 'FEMALE').toUpperCase();
@@ -925,8 +940,11 @@ export default function LibraryDetailPage() {
             setInstituteForm(prev => ({
               ...prev,
               collegeEmail: prof.institute_email || prev.collegeEmail,
-              collegeIdNumber: prof.institute_id_number || prev.collegeIdNumber,
+              collegeIdNumber: (prof.institute_id_number && prof.institute_id_number !== 'IITB-2026-CS101') ? prof.institute_id_number : prev.collegeIdNumber,
               branchDepartment: prof.branch || prev.branchDepartment,
+              degreeProgram: prof.year || prev.degreeProgram,
+              fullName: prof.full_name || prev.fullName,
+              phone: prof.phone_number || prev.phone,
               gender: prof.gender || prev.gender,
             }));
           }
@@ -1437,16 +1455,39 @@ export default function LibraryDetailPage() {
                   <div className={`p-4 rounded-2xl border space-y-3 lg:min-w-[360px] ${
                     isDark ? 'bg-[#161f33] border-amber-500/30' : 'bg-amber-50/60 border-amber-300'
                   }`}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`text-[11px] font-black uppercase tracking-wider ${isDark ? 'text-amber-300' : 'text-amber-900'}`}>
+                        Flexible Date &amp; Time (Min +2m from watch, Max 6h)
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const twoMins = new Date(Date.now() + 2 * 60000);
+                          const hhmm = `${String(twoMins.getHours()).padStart(2, '0')}:${String(twoMins.getMinutes()).padStart(2, '0')}`;
+                          setBookingDateOffset(0);
+                          setCustomStartTime(hhmm);
+                          setSelectedSeat(null);
+                          setSeatConflictSuggestion(null);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-[#ffdb4d] text-slate-950 text-[10px] font-black uppercase hover:bg-amber-400 transition cursor-pointer"
+                      >
+                        ⚡ Now (+2m)
+                      </button>
+                    </div>
                     <div className="flex items-center justify-between gap-3">
                       <label className={`text-xs font-black uppercase tracking-wider ${isDark ? 'text-amber-300' : 'text-amber-900'}`}>
                         Arrival Start Time:
                       </label>
                       <input
                         type="time"
-                        value={customStartTime || '09:00'}
+                        value={customStartTime || (() => {
+                          const d = new Date(Date.now() + 2 * 60000);
+                          return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+                        })()}
                         onChange={(e) => {
                           setCustomStartTime(e.target.value);
                           setSelectedSeat(null);
+                          setSeatConflictSuggestion(null);
                         }}
                         className={`px-3 py-1.5 rounded-xl border text-xs font-mono font-bold outline-none ${
                           isDark ? 'bg-[#0c1120] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
@@ -1489,7 +1530,7 @@ export default function LibraryDetailPage() {
                       if (w.isPastEnd || w.isPastStart) {
                         return (
                           <div className="text-[11px] font-bold text-rose-500">
-                            ⚠️ This time has passed for today. Choose a later start time or Tomorrow.
+                            ⚠️ Start time must be at least 2 minutes from current watch time. Click &ldquo;Now (+2m)&rdquo; or choose Tomorrow.
                           </div>
                         );
                       }
@@ -1919,6 +1960,89 @@ export default function LibraryDetailPage() {
             </div>
             )}
 
+            {/* SMART SEAT CONFLICT & ALTERNATIVE SUGGESTION BANNER */}
+            {seatConflictSuggestion && (
+              <div className={`rounded-3xl border p-5 mb-6 space-y-3 ${
+                isDark ? 'bg-amber-950/25 border-amber-500/40 text-amber-100' : 'bg-amber-50 border-amber-300 text-amber-950'
+              }`}>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h4 className="text-sm font-black flex items-center gap-2">
+                      <span>⚠️</span> Seat {seatConflictSuggestion.seatCode} Has a Booking Conflict
+                    </h4>
+                    <p className={`text-xs mt-1 ${isDark ? 'text-amber-200/85' : 'text-amber-900/85'}`}>
+                      {seatConflictSuggestion.conflictStart && seatConflictSuggestion.conflictEnd ? (
+                        <>
+                          Already booked from{' '}
+                          <strong>{new Date(seatConflictSuggestion.conflictStart).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong> to{' '}
+                          <strong>{new Date(seatConflictSuggestion.conflictEnd).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong>.
+                          {seatConflictSuggestion.freeMinutesBeforeConflict > 0 && (
+                            <> Free only for <strong>{Math.floor(seatConflictSuggestion.freeMinutesBeforeConflict / 60)}h {seatConflictSuggestion.freeMinutesBeforeConflict % 60}m</strong> before conflict.</>
+                          )}
+                          {seatConflictSuggestion.freeAfterTime && (
+                            <> Becomes empty after <strong>{new Date(seatConflictSuggestion.freeAfterTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong>.</>
+                          )}
+                        </>
+                      ) : (
+                        'This seat is currently occupied or reserved for part of your selected window.'
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSeatConflictSuggestion(null)}
+                    className="text-xs font-bold opacity-70 hover:opacity-100 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                {(seatConflictSuggestion.alternativeSeatsForFullWindow || []).length > 0 ? (
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                      ✅ Alternative seats free for your full {Math.round((seatConflictSuggestion.requestedMinutes || 60) / 60 * 10) / 10}h window:
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {seatConflictSuggestion.alternativeSeatsForFullWindow.map((alt: any) => {
+                        const matched = seats.find(s => s.id === alt.id || s.seatCode === alt.seat_code);
+                        return (
+                          <button
+                            key={alt.id}
+                            type="button"
+                            onClick={() => {
+                              setSeatConflictSuggestion(null);
+                              if (matched) handleSeatSelect(matched);
+                            }}
+                            className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black transition cursor-pointer shadow-sm"
+                          >
+                            Switch to {alt.seat_code}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {(seatConflictSuggestion.partialSeatsNow || []).length > 0 && (
+                      <p className="text-xs font-semibold">
+                        💡 No single seat is free for the full duration. You can book{' '}
+                        <strong>{seatConflictSuggestion.partialSeatsNow.map((p: any) => p.seat_code).join(', ')}</strong> now and switch to{' '}
+                        <strong>{seatConflictSuggestion.seatCode}</strong> once it vacates, or join the waiting queue:
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      disabled={queueJoining}
+                      onClick={handleJoinSeatQueue}
+                      className="px-4 py-2 rounded-xl bg-[#ffdb4d] hover:bg-amber-400 text-slate-950 text-xs font-black transition cursor-pointer"
+                    >
+                      {queueJoining ? 'Joining Queue...' : '⏳ Join Waiting Queue'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* WAITING QUEUE BANNER WHEN SELECTED SLOT HAS ZERO FREE SEATS */}
             {seats.length > 0 && seats.filter(s => s.status === 'AVAILABLE').length === 0 && (
               <div className={`rounded-3xl border p-6 mb-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
@@ -2290,22 +2414,57 @@ export default function LibraryDetailPage() {
                   </p>
                 </div>
 
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                  <div className="flex justify-between items-center pb-2 border-b border-slate-200/60 dark:border-slate-800">
-                    <span className="text-slate-400 font-bold uppercase text-[10px]">College Student ID</span>
-                    <strong className="font-mono text-slate-900 dark:text-white font-bold">{instituteForm.collegeIdNumber || savedProfile?.institute_id_number}</strong>
-                  </div>
+                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-slate-800 space-y-3 text-xs">
                   <div className="flex justify-between items-center pb-2 border-b border-slate-200/60 dark:border-slate-800">
                     <span className="text-slate-400 font-bold uppercase text-[10px]">Institute Email</span>
-                    <strong className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">{instituteForm.collegeEmail || savedProfile?.institute_email}</strong>
+                    <strong className="font-mono text-emerald-600 dark:text-emerald-400 font-bold">{instituteForm.collegeEmail || savedProfile?.institute_email || '—'}</strong>
                   </div>
-                  <div className="flex justify-between items-center pb-2 border-b border-slate-200/60 dark:border-slate-800">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Institute ID Number *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. 12340090"
+                      value={instituteForm.collegeIdNumber}
+                      onChange={e => { setInstituteError(null); setInstituteForm({ ...instituteForm, collegeIdNumber: e.target.value }); }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono font-bold text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Branch *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. CSE / EE / ME"
+                        value={instituteForm.branchDepartment}
+                        onChange={e => { setInstituteError(null); setInstituteForm({ ...instituteForm, branchDepartment: e.target.value }); }}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold uppercase text-slate-400 mb-1">Batch *</label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. 2024 / 2025"
+                        value={instituteForm.degreeProgram}
+                        onChange={e => { setInstituteError(null); setInstituteForm({ ...instituteForm, degreeProgram: e.target.value }); }}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-between items-center pt-1">
                     <span className="text-slate-400 font-bold uppercase text-[10px]">Gender</span>
-                    <strong className="text-slate-900 dark:text-white font-bold">{instituteForm.gender || savedProfile?.gender || 'FEMALE'}</strong>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <span className="text-slate-400 font-bold uppercase text-[10px]">Branch / Department</span>
-                    <strong className="text-slate-900 dark:text-white font-bold">{instituteForm.branchDepartment || savedProfile?.branch || 'N/A'}</strong>
+                    <select
+                      value={instituteForm.gender || 'FEMALE'}
+                      onChange={e => setInstituteForm({ ...instituteForm, gender: e.target.value as any })}
+                      className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-900 dark:text-white"
+                    >
+                      <option value="FEMALE">FEMALE</option>
+                      <option value="MALE">MALE</option>
+                      <option value="OTHER">OTHER</option>
+                    </select>
                   </div>
                 </div>
 
@@ -2318,6 +2477,10 @@ export default function LibraryDetailPage() {
                 <button
                   type="button"
                   onClick={() => {
+                    if (!instituteForm.collegeIdNumber.trim() || !instituteForm.branchDepartment.trim() || !instituteForm.degreeProgram.trim()) {
+                      setInstituteError('Please enter your Institute ID, Branch, and Batch before confirming.');
+                      return;
+                    }
                     setShowInstituteModal(false);
                     handleCheckout(instituteForm);
                   }}
