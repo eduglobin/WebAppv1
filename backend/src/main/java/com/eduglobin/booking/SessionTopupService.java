@@ -68,17 +68,34 @@ public class SessionTopupService {
      */
     @Transactional
     public Map<String, Object> executeStudentTopUp(UUID bookingId, UUID studentId, int extensionMinutes) {
+        if (extensionMinutes <= 0 || extensionMinutes > 240) {
+            throw new EduGlobinException("Extension must be between 1 and 240 minutes.");
+        }
+
         TopUpDecision decision = evaluateTopUp(bookingId, studentId);
         if (!decision.isAllowed()) {
             throw new EduGlobinException(decision.getMessage());
         }
 
         Map<String, Object> booking = getBookingDetails(bookingId);
+        UUID seatId = booking.get("seat_id") instanceof UUID ? (UUID) booking.get("seat_id") : UUID.fromString(booking.get("seat_id").toString());
         Timestamp validFrom = (Timestamp) booking.get("valid_from");
         Timestamp currentValidUntil = (Timestamp) booking.get("valid_until");
         Instant newValidUntil = currentValidUntil != null
                 ? currentValidUntil.toInstant().plus(extensionMinutes, ChronoUnit.MINUTES)
                 : Instant.now().plus(extensionMinutes, ChronoUnit.MINUTES);
+
+        if (currentValidUntil != null) {
+            Timestamp nextStart = jdbcTemplate.queryForObject(
+                    "SELECT MIN(valid_from) FROM bookings WHERE seat_id = :seatId AND id != :bookingId AND status IN ('BOOKED', 'IN_USE', 'LOCKED') AND valid_from >= :validUntil",
+                    new MapSqlParameterSource("seatId", seatId).addValue("bookingId", bookingId).addValue("validUntil", currentValidUntil),
+                    Timestamp.class
+            );
+            if (nextStart != null && newValidUntil.isAfter(nextStart.toInstant())) {
+                long availMins = Math.max(0, java.time.Duration.between(currentValidUntil.toInstant(), nextStart.toInstant()).toMinutes());
+                throw new EduGlobinException("Seat is already booked later; maximum extension available is " + availMins + " minutes.");
+            }
+        }
 
         // Student Item 5: Check total duration against absolute max_booking_minutes ceiling (6 hours)
         Object rawLibId = booking.get("library_id");
