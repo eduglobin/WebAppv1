@@ -633,7 +633,16 @@ export default function StudentDashboardPage() {
         new Date(b.valid_until).getTime() >= nowTick)
     )
     .sort((a, b) => new Date(a.valid_from).getTime() - new Date(b.valid_from).getTime());
-  const pastBookings = bookings.filter(b => b.status === 'COMPLETED' || ((b.status === 'BOOKED' || b.status === 'IN_USE') && new Date(b.valid_until).getTime() < nowTick));
+  const pastBookings = bookings
+    .filter(b => {
+      const st = (b.status || '').toUpperCase();
+      if (st === 'CANCELLED') return false;
+      const validUntilMs = b.valid_until ? new Date(b.valid_until).getTime() : 0;
+      const isEndedByTime = validUntilMs > 0 && validUntilMs < nowTick;
+      const isPastStatus = ['COMPLETED', 'CHECKED_OUT', 'EXPIRED', 'NO_SHOW', 'RELEASED', 'AUTO_RELEASED', 'OVERSTAYED'].includes(st);
+      return isPastStatus || isEndedByTime;
+    })
+    .sort((a, b) => new Date(b.valid_until || 0).getTime() - new Date(a.valid_until || 0).getTime());
   const cancelledBookings = bookings.filter(b => b.status === 'CANCELLED');
 
   // ── Sidebar open/close state
