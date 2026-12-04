@@ -162,7 +162,8 @@ public class WalkInAssignmentService {
         String seatCode = (String) seat.get("seat_code");
         boolean isGirlsOnly = Boolean.TRUE.equals(seat.get("is_girls_only"));
 
-        if (!"AVAILABLE".equalsIgnoreCase(currentStatus)) {
+        if ("IN_USE".equalsIgnoreCase(currentStatus) || "TEMPORARY_OUT".equalsIgnoreCase(currentStatus)
+                || "MAINTENANCE".equalsIgnoreCase(currentStatus) || "LOCKED".equalsIgnoreCase(currentStatus)) {
             throw new EduGlobinException("Seat " + seatCode + " is not available (currently " + currentStatus + ").");
         }
 
@@ -406,13 +407,14 @@ public class WalkInAssignmentService {
             return Map.of("hasConflict", false, "alternativeSeats", List.of());
         }
         List<Map<String, Object>> seats = jdbcTemplate.queryForList(
-                "SELECT id, seat_code FROM seat_desks WHERE library_id = :libId AND seat_code = :code LIMIT 1",
+                "SELECT id, seat_code, COALESCE(current_status, 'AVAILABLE') AS current_status FROM seat_desks WHERE library_id = :libId AND seat_code = :code LIMIT 1",
                 new MapSqlParameterSource("libId", libraryId).addValue("code", seatCode.trim())
         );
         if (seats.isEmpty()) {
             return Map.of("hasConflict", false, "seatCode", seatCode, "alternativeSeats", List.of());
         }
         UUID seatId = (UUID) seats.get(0).get("id");
+        String seatStatus = String.valueOf(seats.get(0).get("current_status"));
 
         List<Map<String, Object>> overlaps = jdbcTemplate.queryForList("""
                 SELECT b.id, b.valid_from, b.valid_until, b.status,
@@ -451,6 +453,14 @@ public class WalkInAssignmentService {
                 .addValue("winEnd", java.sql.Timestamp.from(endTime)));
 
         if (overlaps.isEmpty()) {
+            if (!"AVAILABLE".equalsIgnoreCase(seatStatus)) {
+                Map<String, Object> blockedRes = new java.util.LinkedHashMap<>();
+                blockedRes.put("hasConflict", true);
+                blockedRes.put("seatCode", seatCode);
+                blockedRes.put("conflictMessage", "Seat " + seatCode + " is currently " + seatStatus + ". Choose an alternative free seat below.");
+                blockedRes.put("alternativeSeats", alternatives);
+                return blockedRes;
+            }
             return Map.of(
                     "hasConflict", false,
                     "seatCode", seatCode,

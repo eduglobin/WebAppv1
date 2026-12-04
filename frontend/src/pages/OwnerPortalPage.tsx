@@ -1212,9 +1212,11 @@ export default function OwnerPortalPage() {
       if (crmRes.data?.success && crmRes.data?.data?.studentProfile) {
         const prof = crmRes.data.data.studentProfile;
         setWalkinLookupRecord(prof);
-        setWalkinStudentName(prof.full_name || prof.name || '');
-        setWalkinStudentPhone(prof.phone || prof.contact_number || '');
-        setWalkinStudentIdNum(prof.institute_id_number || q);
+        setWalkinStudentName(
+          prof.fullName || prof.full_name || prof.studentName || prof.student_name || prof.name || prof.instituteEmail || prof.email || 'Student'
+        );
+        setWalkinStudentPhone(prof.phone || prof.contact_number || prof.contactNumber || '');
+        setWalkinStudentIdNum(prof.instituteIdNumber || prof.instituteStudentId || prof.institute_id_number || prof.id_number || q);
         setWalkinLookupState('FOUND_CLAIMED');
         setWalkinLookupLoading(false);
         return;
@@ -1235,9 +1237,9 @@ export default function OwnerPortalPage() {
         ) || preRes.data.data[0];
 
         setWalkinLookupRecord(matched);
-        setWalkinStudentName(matched.student_name || '');
-        setWalkinStudentPhone(matched.contact_number || '');
-        setWalkinStudentIdNum(matched.id_number || q);
+        setWalkinStudentName(matched.student_name || matched.studentName || matched.full_name || matched.fullName || 'Student');
+        setWalkinStudentPhone(matched.contact_number || matched.contactNumber || matched.phone || '');
+        setWalkinStudentIdNum(matched.id_number || matched.idNumber || q);
 
         if (matched.is_claimed || matched.claimed_at) {
           setWalkinLookupState('FOUND_CLAIMED');
@@ -7777,82 +7779,106 @@ export default function OwnerPortalPage() {
                   <div className="grid sm:grid-cols-4 gap-3 text-xs bg-white dark:bg-slate-900 p-4 rounded-xl border border-emerald-200 dark:border-emerald-800">
                     <div>
                       <span className="text-slate-400 block text-[10px] uppercase font-bold">Student Name</span>
-                      <strong className="text-slate-900 dark:text-white font-bold text-sm">{walkinStudentName}</strong>
+                      <strong className="text-slate-900 dark:text-white font-bold text-sm">{walkinStudentName || 'Walk-In Student'}</strong>
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[10px] uppercase font-bold">Institute ID / Phone</span>
-                      <strong className="font-mono text-slate-800 dark:text-slate-200">{walkinStudentIdNum || 'N/A'} · {walkinStudentPhone}</strong>
+                      <strong className="font-mono text-slate-800 dark:text-slate-200">{walkinStudentIdNum || 'N/A'} · {walkinStudentPhone || 'N/A'}</strong>
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[10px] uppercase font-bold">Branch</span>
-                      <strong className="text-slate-800 dark:text-slate-200">CSE / General</strong>
+                      <strong className="text-slate-800 dark:text-slate-200">{walkinLookupRecord?.branch || 'CSE / General'}</strong>
                     </div>
                     <div>
                       <span className="text-slate-400 block text-[10px] uppercase font-bold">Gender</span>
-                      <strong className="font-mono uppercase text-slate-800 dark:text-slate-200">Regular Student</strong>
+                      <strong className="font-mono uppercase text-slate-800 dark:text-slate-200">{walkinLookupRecord?.gender || 'Regular Student'}</strong>
                     </div>
                   </div>
 
                   {/* Seat Picker & Duration for Walk-In Assignment */}
                   <div className="space-y-3 pt-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <label className="block text-xs font-bold text-slate-900 dark:text-white">
-                        Pick Desk &amp; Walk-In Duration (checks upcoming flexible bookings):
-                      </label>
-                      <div className="flex items-center gap-1.5">
-                        {[1, 2, 3, 4, 5, 6].map((hrs) => (
+                    {(() => {
+                      const slotStart = new Date();
+                      const slotEnd = new Date(slotStart.getTime() + walkinDurationHours * 3600_000);
+                      const fmtTime = (d: Date) => d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+                      return (
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <label className="block text-xs font-bold text-slate-900 dark:text-white">
+                              Pick Desk &amp; Walk-In Duration (All Seats Shown — Locked &amp; Available):
+                            </label>
+                            <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-mono font-bold bg-amber-100 dark:bg-amber-900/40 text-amber-900 dark:text-amber-200 border border-amber-300 dark:border-amber-700">
+                              ⏱ Current Shift Window: {fmtTime(slotStart)} &rarr; {fmtTime(slotEnd)} ({walkinDurationHours}h)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {[1, 2, 3, 4, 5, 6].map((hrs) => (
+                              <button
+                                key={hrs}
+                                type="button"
+                                onClick={async () => {
+                                  setWalkinDurationHours(hrs);
+                                  if (walkinSeatCode && library?.id) {
+                                    try {
+                                      const { data } = await api.post(`/api/v1/partner/libraries/${library.id}/walk-in/check-conflict`, {
+                                        seatCode: walkinSeatCode,
+                                        startTime: new Date().toISOString(),
+                                        durationHours: hrs,
+                                      });
+                                      setWalkinConflictInfo(data?.data || null);
+                                    } catch (_) {}
+                                  }
+                                }}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer ${
+                                  walkinDurationHours === hrs
+                                    ? 'bg-[#ffdb4d] text-slate-950 border-amber-500'
+                                    : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                                }`}
+                              >
+                                {hrs}h
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
+                    <div className="flex flex-wrap gap-2 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-h-44 overflow-y-auto">
+                      {liveSeats.map((s: any) => {
+                        const st = (s.status || s.currentStatus || 'AVAILABLE').toUpperCase();
+                        const isAvail = st === 'AVAILABLE';
+                        const isSelected = walkinSeatCode === s.seatCode;
+                        return (
                           <button
-                            key={hrs}
+                            key={s.id || s.seatCode}
                             type="button"
                             onClick={async () => {
-                              setWalkinDurationHours(hrs);
-                              if (walkinSeatCode && library?.id) {
+                              setWalkinSeatCode(s.seatCode);
+                              if (library?.id) {
                                 try {
                                   const { data } = await api.post(`/api/v1/partner/libraries/${library.id}/walk-in/check-conflict`, {
-                                    seatCode: walkinSeatCode,
-                                    durationHours: hrs,
+                                    seatCode: s.seatCode,
+                                    startTime: new Date().toISOString(),
+                                    durationHours: walkinDurationHours,
                                   });
                                   setWalkinConflictInfo(data?.data || null);
                                 } catch (_) {}
                               }
                             }}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-black border cursor-pointer ${
-                              walkinDurationHours === hrs
-                                ? 'bg-[#ffdb4d] text-slate-950 border-amber-500'
-                                : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                            title={`Desk ${s.seatCode} (${st})`}
+                            className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold border transition cursor-pointer flex items-center gap-1.5 ${
+                              isSelected
+                                ? 'bg-[#ffdb4d] text-slate-950 border-amber-500 ring-2 ring-amber-500/50'
+                                : isAvail
+                                ? 'bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-200 border-emerald-300 dark:border-emerald-800 hover:bg-emerald-100'
+                                : 'bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 border-rose-300 dark:border-rose-800 hover:bg-rose-100'
                             }`}
                           >
-                            {hrs}h
+                            <span>{isAvail ? '🟢' : '🔒'}</span>
+                            <span>Desk {s.seatCode}</span>
+                            {!isAvail && <span className="text-[9px] uppercase opacity-80">({st})</span>}
                           </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-2 p-3 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-h-36 overflow-y-auto">
-                      {liveSeats.filter((s: any) => s.status === 'AVAILABLE' || s.currentStatus === 'AVAILABLE').map((s: any) => (
-                        <button
-                          key={s.id || s.seatCode}
-                          type="button"
-                          onClick={async () => {
-                            setWalkinSeatCode(s.seatCode);
-                            if (library?.id) {
-                              try {
-                                const { data } = await api.post(`/api/v1/partner/libraries/${library.id}/walk-in/check-conflict`, {
-                                  seatCode: s.seatCode,
-                                  durationHours: walkinDurationHours,
-                                });
-                                setWalkinConflictInfo(data?.data || null);
-                              } catch (_) {}
-                            }
-                          }}
-                          className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold border transition cursor-pointer ${
-                            walkinSeatCode === s.seatCode
-                              ? 'bg-[#ffdb4d] text-slate-950 border-amber-500 ring-2 ring-amber-500/50'
-                              : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          Desk {s.seatCode}
-                        </button>
-                      ))}
+                        );
+                      })}
                     </div>
 
                     {walkinConflictInfo?.hasConflict && (
@@ -7904,7 +7930,8 @@ export default function OwnerPortalPage() {
                             setWalkinConflictInfo(null);
                             if (library?.id) fetchLiveSeats(library.id);
                           } catch (err: any) {
-                            alert(err?.response?.data?.message || 'Failed to assign walk-in desk.');
+                            const msg = err?.response?.data?.message || err?.response?.data?.error || err?.message || 'Failed to assign walk-in desk.';
+                            alert(msg);
                           }
                         }}
                         className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold text-xs shadow-md transition cursor-pointer"
