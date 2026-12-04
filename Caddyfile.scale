@@ -1,0 +1,38 @@
+# 3-Server Load-Balanced Caddyfile (Round-Robin + Active Health Checks)
+{$DOMAIN::80} {
+    # Load-balance /api/* and /ws/* across 3 Spring Boot replicas
+    reverse_proxy /api/* backend-1:8080 backend-2:8080 backend-3:8080 {
+        lb_policy round_robin
+        health_uri /actuator/health
+        health_interval 10s
+        health_timeout 3s
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    reverse_proxy /ws/* backend-1:8080 backend-2:8080 backend-3:8080 {
+        lb_policy ip_hash
+        health_uri /actuator/health
+        health_interval 10s
+        health_timeout 3s
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    # Frontend SPA routing
+    reverse_proxy /* frontend:80 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+
+    log {
+        output stdout
+        format console
+    }
+}
