@@ -30,3 +30,25 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     detectSessionInUrl: true,
   },
 });
+
+/**
+ * Signs out locally without blocking on a remote /auth/v1/logout round-trip,
+ * and purges any lingering Supabase auth tokens from Web Storage.
+ */
+export async function signOutSafely(): Promise<void> {
+  try {
+    await supabase.auth.signOut({ scope: 'local' });
+  } catch {
+    // Fall through to storage cleanup
+  }
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('sb-') && key.endsWith('-auth-token')) {
+        localStorage.removeItem(key);
+      }
+    }
+    sessionStorage.clear();
+  } catch {
+    // Ignore storage access errors
+  }
+}

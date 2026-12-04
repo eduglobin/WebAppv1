@@ -99,7 +99,11 @@ export default function StudentSidebar({ activeItemId, isOpen, onClose }: Studen
           <div className="border-t border-slate-200 dark:border-white/10 my-3" />
 
           <button
-            onClick={() => { import('../lib/supabase').then(({supabase}) => supabase.auth.signOut()); navigate('/'); }}
+            onClick={async () => {
+              const { signOutSafely } = await import('../lib/supabase');
+              await signOutSafely();
+              navigate('/');
+            }}
             className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-left text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 font-bold transition cursor-pointer"
           >
             <span className="text-lg shrink-0">🚪</span>

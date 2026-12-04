@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { supabase } from '../lib/supabase';
+import { supabase, signOutSafely } from '../lib/supabase';
 import axios from 'axios';
 import AdminMonitoringCenter from '../components/AdminMonitoringCenter';
 
@@ -311,7 +311,7 @@ export default function AdminPortalPage() {
 
   // Sign out handler
   const handleSignOut = async () => {
-    await supabase.auth.signOut();
+    await signOutSafely();
     setSuccess(null);
     setEmail('');
     setPassword('');

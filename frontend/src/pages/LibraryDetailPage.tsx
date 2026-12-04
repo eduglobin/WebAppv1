@@ -293,20 +293,27 @@ export default function LibraryDetailPage() {
           allow_visitor_passes: payload.library.allow_visitor_passes ?? payload.library.allowVisitorPasses ?? prev?.allow_visitor_passes,
         }));
       }
+      if (payload.layout_objects || payload.layoutObjects) {
+        setLayoutObjects(payload.layout_objects || payload.layoutObjects || []);
+      }
       if (payload.seats && payload.seats.length > 0) {
         setSeats(payload.seats.map((s: any) => ({
           id: s.id,
-          seatCode: s.seat_code,
-          row_idx: s.row_idx,
-          col_idx: s.col_idx,
+          seatCode: s.seat_code || s.seatCode,
+          row_idx: s.row_idx ?? s.rowIdx ?? 0,
+          col_idx: s.col_idx ?? s.colIdx ?? 0,
+          pos_x: (s.pos_x ?? s.posX) != null ? Number(s.pos_x ?? s.posX) : undefined,
+          pos_y: (s.pos_y ?? s.posY) != null ? Number(s.pos_y ?? s.posY) : undefined,
+          rotation_deg: (s.rotation_deg ?? s.rotationDeg) != null ? Number(s.rotation_deg ?? s.rotationDeg) : 0,
+          zone_code: s.zone_code ?? s.zoneCode,
           status: s.status as SeatStatus,
-          is_girls_only: s.is_girls_only,
-          is_sofa: s.is_sofa,
-          is_free: s.is_free,
-          has_power_socket: s.has_power_socket,
-          seat_type: s.seat_type,
-          custom_type_name: s.custom_type_name,
-          custom_type_icon: s.custom_type_icon,
+          is_girls_only: s.is_girls_only ?? s.isGirlsOnly,
+          is_sofa: s.is_sofa ?? s.isSofa,
+          is_free: s.is_free ?? s.isFree,
+          has_power_socket: s.has_power_socket ?? s.hasPowerSocket,
+          seat_type: s.seat_type ?? s.seatType,
+          custom_type_name: s.custom_type_name ?? s.customTypeName,
+          custom_type_icon: s.custom_type_icon ?? s.customTypeIcon,
         })));
       }
     } catch (e: any) {

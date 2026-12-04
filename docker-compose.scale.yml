@@ -24,6 +24,8 @@ services:
     image: ${DOCKER_HUB_USER:-adityaj115}/eduglobin-backend:${IMAGE_TAG:-latest}
     container_name: eduglobin-backend-1
     restart: unless-stopped
+    ports:
+      - "8081:8080"
     env_file:
       - .env
     environment:
@@ -40,6 +42,8 @@ services:
     image: ${DOCKER_HUB_USER:-adityaj115}/eduglobin-backend:${IMAGE_TAG:-latest}
     container_name: eduglobin-backend-2
     restart: unless-stopped
+    ports:
+      - "8082:8080"
     env_file:
       - .env
     environment:
@@ -56,6 +60,8 @@ services:
     image: ${DOCKER_HUB_USER:-adityaj115}/eduglobin-backend:${IMAGE_TAG:-latest}
     container_name: eduglobin-backend-3
     restart: unless-stopped
+    ports:
+      - "8083:8080"
     env_file:
       - .env
     environment:
@@ -90,7 +96,40 @@ services:
       timeout: 5s
       retries: 3
 
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: eduglobin-prometheus
+    restart: unless-stopped
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    depends_on:
+      - backend-1
+      - backend-2
+      - backend-3
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: eduglobin-grafana
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-eduglobin2026}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
 volumes:
   caddy_scale_data:
   caddy_scale_config:
   redis_scale_data:
+  prometheus_data:
+  grafana_data:

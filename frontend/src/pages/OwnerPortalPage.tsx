@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { QRCodeCanvas } from 'qrcode.react';
 import jsQR from 'jsqr';
-import { supabase } from '../lib/supabase';
+import { supabase, signOutSafely } from '../lib/supabase';
 import { api } from '../lib/api';
 import Navbar from '../components/Navbar';
 import { useTheme } from '../theme/ThemeContext';
@@ -4247,7 +4247,7 @@ export default function OwnerPortalPage() {
 
         <div className="p-4 border-t border-slate-100 dark:border-white/10">
           <button
-            onClick={async () => { await supabase.auth.signOut(); navigate('/'); }}
+            onClick={async () => { await signOutSafely(); navigate('/'); }}
             className="w-full flex items-center gap-3 px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-50 dark:bg-slate-900/60 text-indigo-700 dark:text-amber-300 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/30 transition-all cursor-pointer"
           >
             <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">

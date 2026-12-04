@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import axios from 'axios';
 import { useTheme } from '../theme/ThemeContext';
-import { supabase } from '../lib/supabase';
+import { supabase, signOutSafely } from '../lib/supabase';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080';
 
@@ -118,7 +118,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps = {}) {
   };
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut();
+    await signOutSafely();
     setUserRole(null);
     setSession(null);
     setProfileDropdownOpen(false);
