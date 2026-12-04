@@ -121,14 +121,6 @@ export default function StudentDashboardPage() {
   const mockComplaintsList: any[] = [];
 
   const mockBooksLoan: any[] = [];
-
-  const mockCatalog = [
-    { id: '1', title: 'A Brief History of Modern India', author: 'Rajiv Ahir', cat: 'History', free: 1 },
-    { id: '2', title: 'Certificate Physical and Human Geography', author: 'G. C. Leong', cat: 'Geography', free: 2 },
-    { id: '3', title: 'Indian Economic Development (NCERT)', author: 'NCERT', cat: 'Economics', free: 3 },
-    { id: '4', title: 'Indian Polity', author: 'M. Laxmikanth', cat: 'Polity', free: 1 },
-    { id: '5', title: 'Organisation Theory', author: 'Stephen P. Robbins', cat: 'Management', free: 2 },
-  ];
   const formatTime = (d: string) => new Date(d).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const formatDate = (d: string) => new Date(d).toLocaleDateString();
   const formatSmartDateLabel = (d: string) => {
@@ -182,6 +174,11 @@ export default function StudentDashboardPage() {
   const [bookLoans, setBookLoans] = useState<any[]>([]);
   const [myLibraries, setMyLibraries] = useState<any[]>([]);
   const [librariesLoading, setLibrariesLoading] = useState(false);
+  const [selectedBooksLibraryId, setSelectedBooksLibraryId] = useState<string>('');
+  const [libraryBooks, setLibraryBooks] = useState<any[]>([]);
+  const [libraryBooksLoading, setLibraryBooksLoading] = useState(false);
+  const [bookSearchQuery, setBookSearchQuery] = useState('');
+  const [bookCategoryFilter, setBookCategoryFilter] = useState('ALL');
 
   // Top-Up / Session Extension Modal State
   const [topupBooking, setTopupBooking] = useState<StudentBooking | null>(null);
@@ -275,21 +272,37 @@ export default function StudentDashboardPage() {
   const handleConfirmTopup = async () => {
     if (!topupBooking) return;
     setTopupLoading(true);
+    const maxAllowed = extendOptions?.maxExtendMinutes ?? 240;
+    const needsOwnerApproval = maxAllowed <= 0 || topupMinutes > maxAllowed;
     try {
-      const { data } = await api.post(`/api/v1/bookings/${topupBooking.id}/topup`, {
-        additionalMinutes: topupMinutes,
-        newSeatId: selectedAltSeatId || undefined,
-        paymentMethod: 'WALLET'
-      });
-      if (data?.success) {
-        alert(`⚡ Session successfully extended by ${topupMinutes} minutes!`);
-        setTopupBooking(null);
-        fetchDashboard();
+      if (needsOwnerApproval) {
+        const { data } = await api.post(`/api/v1/bookings/${topupBooking.id}/request-extend`, {
+          additionalMinutes: topupMinutes,
+          reason: `Student requested +${topupMinutes} min extension beyond automatic cap`
+        });
+        if (data?.success) {
+          alert(`📩 Extension request (+${topupMinutes} min) sent to the library owner for approval!`);
+          setTopupBooking(null);
+          fetchDashboard();
+        } else {
+          alert(data?.message || 'Failed to send extension request.');
+        }
       } else {
-        alert(data?.message || 'Failed to extend session.');
+        const { data } = await api.post(`/api/v1/bookings/${topupBooking.id}/topup`, {
+          additionalMinutes: topupMinutes,
+          newSeatId: selectedAltSeatId || undefined,
+          paymentMethod: 'WALLET'
+        });
+        if (data?.success) {
+          alert(`⚡ Session successfully extended by ${topupMinutes} minutes!`);
+          setTopupBooking(null);
+          fetchDashboard();
+        } else {
+          alert(data?.message || 'Failed to extend session.');
+        }
       }
     } catch (err: any) {
-      alert(err.response?.data?.message || err.response?.data?.error || 'Error extending session. Check maximum 6h limit.');
+      alert(err.response?.data?.message || err.response?.data?.error || 'Error extending session.');
     } finally {
       setTopupLoading(false);
     }
@@ -623,27 +636,25 @@ export default function StudentDashboardPage() {
   }, 0);
 
   const upcomingBookings = bookings
-    .filter(b => (b.status === 'BOOKED' || b.status === 'IN_USE') && new Date(b.valid_until).getTime() >= nowTick)
+    .filter(b => b.status === 'BOOKED' && (!b.valid_until || new Date(b.valid_until).getTime() >= nowTick))
     .sort((a, b) => new Date(a.valid_from).getTime() - new Date(b.valid_from).getTime());
   const nowBookings = bookings
-    .filter(b =>
-      b.status === 'IN_USE' ||
-      ((b.status === 'BOOKED' || b.is_temporarily_out) &&
-        new Date(b.valid_from).getTime() <= nowTick &&
-        new Date(b.valid_until).getTime() >= nowTick)
-    )
+    .filter(b => b.status === 'IN_USE' || Boolean(b.is_temporarily_out))
     .sort((a, b) => new Date(a.valid_from).getTime() - new Date(b.valid_from).getTime());
   const pastBookings = bookings
     .filter(b => {
       const st = (b.status || '').toUpperCase();
-      if (st === 'CANCELLED') return false;
+      if (st === 'CANCELLED' || st === 'REMOVED') return false;
       const validUntilMs = b.valid_until ? new Date(b.valid_until).getTime() : 0;
-      const isEndedByTime = validUntilMs > 0 && validUntilMs < nowTick;
+      const isEndedByTime = st === 'BOOKED' && validUntilMs > 0 && validUntilMs < nowTick;
       const isPastStatus = ['COMPLETED', 'CHECKED_OUT', 'EXPIRED', 'NO_SHOW', 'RELEASED', 'AUTO_RELEASED', 'OVERSTAYED'].includes(st);
       return isPastStatus || isEndedByTime;
     })
     .sort((a, b) => new Date(b.valid_until || 0).getTime() - new Date(a.valid_until || 0).getTime());
-  const cancelledBookings = bookings.filter(b => b.status === 'CANCELLED');
+  const cancelledBookings = bookings.filter(b => {
+    const st = (b.status || '').toUpperCase();
+    return st === 'CANCELLED' || st === 'REMOVED';
+  });
 
   // ── Sidebar open/close state
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -1379,11 +1390,9 @@ export default function StudentDashboardPage() {
               </div>
 
               <div className="flex overflow-x-auto hide-scrollbar gap-3 mb-8 max-w-4xl pb-2">
-                {['Active (3)', 'Notified (2)', 'Joined (1)', 'Cancelled (1)'].map((tab) => (
-                  <button key={tab} className={`px-6 py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center gap-2 border ${tab === 'Active (3)' ? 'bg-[#ffdb4d] text-black border-[#ffdb4d] shadow-sm' : 'bg-white dark:bg-transparent text-gray-600 dark:text-gray-400 border-gray-200 dark:border-[#333] hover:text-gray-900 dark:hover:text-white hover:bg-gray-50 dark:hover:bg-white/5'}`}>
-                    {tab}
-                  </button>
-                ))}
+                <span className="px-6 py-2.5 rounded-xl text-sm font-bold flex items-center justify-center gap-2 border bg-[#ffdb4d] text-black border-[#ffdb4d] shadow-sm">
+                  Active Queue ({myQueueEntry ? 1 : 0})
+                </span>
               </div>
 
               {myQueueEntry ? (
@@ -1871,86 +1880,159 @@ export default function StudentDashboardPage() {
 
               <div className="mt-14 max-w-4xl">
                  <h2 className="text-2xl font-bold text-gray-900 dark:text-white mb-2">Books at your libraries</h2>
-                 <p className="text-gray-500 dark:text-gray-400 text-sm mb-8">Search and explore books available at your active libraries.</p>
-                 
-                 <div className="flex flex-col sm:flex-row items-center gap-4 mb-6">
-                    <div className="flex-1 relative w-full">
-                       <svg className="w-5 h-5 absolute left-4 top-1/2 -translate-y-1/2 text-[#d4af37]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-                       <input type="text" placeholder="Search books by title or author..." className="w-full bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-900 dark:text-white rounded-xl pl-12 pr-4 py-3.5 text-sm font-medium focus:outline-none focus:border-[#ffdb4d] transition shadow-sm" />
-                    </div>
-                    <div className="relative w-full sm:w-auto min-w-[200px]">
-                       <select className="w-full bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-900 dark:text-white rounded-xl px-4 py-3.5 text-sm font-bold focus:outline-none focus:border-[#ffdb4d] appearance-none shadow-sm transition">
-                          <option>All categories</option>
-                          <option>History</option>
-                          <option>Economics</option>
-                          <option>Polity</option>
-                       </select>
-                       <svg className="w-4 h-4 absolute right-4 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" /></svg>
-                    </div>
-                 </div>
-
-                 <div className="flex items-center gap-3 mb-6 overflow-x-auto hide-scrollbar pb-2">
-                    <button className="flex items-center gap-2 bg-[#ffdb4d] text-black px-5 py-2.5 rounded-xl text-sm font-bold shadow-sm whitespace-nowrap border border-[#ffdb4d]">
-                       Pragati Study Point <span className="bg-black/10 text-black px-2 py-0.5 rounded-md text-xs font-black">128</span>
-                    </button>
-                    <button className="flex items-center gap-2 bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white px-5 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition">
-                       The Study Hub <span className="bg-gray-100 dark:bg-[#222] px-2 py-0.5 rounded-md text-xs font-black">96</span>
-                    </button>
-                    <button className="flex items-center gap-2 bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white px-5 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap transition">
-                       Scholars Point <span className="bg-gray-100 dark:bg-[#222] px-2 py-0.5 rounded-md text-xs font-black">64</span>
-                    </button>
-                    <button className="w-10 h-10 shrink-0 bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-xl flex items-center justify-center text-gray-400 hover:text-[#d4af37] transition">
-                       <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" /></svg>
-                    </button>
-                 </div>
-
-                 <div className="bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] rounded-3xl p-5 mb-6 flex flex-col sm:flex-row justify-between items-center gap-5 shadow-sm">
-                    <div className="flex items-center gap-5 w-full sm:w-auto">
-                       <img src="https://images.unsplash.com/photo-1507842217343-583bb7270b66?w=200" alt="Library" className="w-24 h-16 object-cover rounded-xl border border-gray-200 dark:border-[#222]" />
-                       <div>
-                          <h3 className="text-lg font-bold text-gray-900 dark:text-white leading-tight mb-1">Pragati Study Point</h3>
-                          <p className="text-xs text-gray-500 dark:text-gray-400 flex items-center gap-1.5 mb-2 font-medium">📍 Talwandi, Kota</p>
-                          <div className="flex items-center text-[10px] font-bold text-gray-500 dark:text-gray-400 gap-1.5 uppercase tracking-wider">
-                             <span className="text-emerald-500 flex items-center gap-1"><span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span> Open now</span>
-                             <span>•</span>
-                             <span>8:00 AM - 10:00 PM</span>
-                          </div>
+                 <p className="text-gray-500 dark:text-gray-400 text-sm mb-6">Filter by library to view real registered books and availability.</p>
+                 {(() => {
+                   const bookLibCandidates: { id: string; name: string }[] = [];
+                   const seenIds = new Set<string>();
+                   for (const l of (myLibraries.length > 0 ? myLibraries : allLibraries)) {
+                     const lid = l.library_id || l.id;
+                     if (lid && !seenIds.has(lid)) {
+                       seenIds.add(lid);
+                       bookLibCandidates.push({ id: lid, name: l.library_name || l.name || 'Library' });
+                     }
+                   }
+                   for (const b of bookings) {
+                     if (b.library_id && !seenIds.has(b.library_id)) {
+                       seenIds.add(b.library_id);
+                       bookLibCandidates.push({ id: b.library_id, name: b.library_name || 'Library' });
+                     }
+                   }
+                   const activeLibId = selectedBooksLibraryId || (bookLibCandidates[0]?.id ?? '');
+                   const loadBooksForLib = async (libId: string) => {
+                     setSelectedBooksLibraryId(libId);
+                     if (!libId) { setLibraryBooks([]); return; }
+                     setLibraryBooksLoading(true);
+                     try {
+                       const { data } = await api.get(`/api/v1/libraries/${libId}/books`);
+                       setLibraryBooks(Array.isArray(data?.data) ? data.data : []);
+                     } catch {
+                       setLibraryBooks([]);
+                     } finally {
+                       setLibraryBooksLoading(false);
+                     }
+                   };
+                   const filteredBooks = libraryBooks.filter((book: any) => {
+                     const q = bookSearchQuery.trim().toLowerCase();
+                     const title = (book.title || '').toLowerCase();
+                     const author = (book.author || '').toLowerCase();
+                     const cat = (book.category || '').toUpperCase();
+                     const matchesQuery = !q || title.includes(q) || author.includes(q);
+                     const matchesCat = bookCategoryFilter === 'ALL' || cat === bookCategoryFilter.toUpperCase();
+                     return matchesQuery && matchesCat;
+                   });
+                   const uniqueCats = Array.from(new Set(libraryBooks.map((b: any) => b.category).filter(Boolean)));
+                   return (
+                     <>
+                       <div className="flex flex-col sm:flex-row items-center gap-4 mb-6">
+                         <div className="relative w-full sm:w-64">
+                           <select
+                             value={activeLibId}
+                             onChange={(e) => loadBooksForLib(e.target.value)}
+                             className="w-full bg-white dark:bg-[#111] border border-[#ffdb4d] text-gray-900 dark:text-white rounded-xl px-4 py-3.5 text-sm font-bold focus:outline-none shadow-sm"
+                           >
+                             {bookLibCandidates.length === 0 ? (
+                               <option value="">No registered libraries</option>
+                             ) : (
+                               bookLibCandidates.map((lib) => (
+                                 <option key={lib.id} value={lib.id}>{lib.name}</option>
+                               ))
+                             )}
+                           </select>
+                         </div>
+                         <div className="flex-1 relative w-full">
+                           <svg className="w-5 h-5 absolute left-4 top-1/2 -translate-y-1/2 text-[#d4af37]" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+                           <input
+                             type="text"
+                             value={bookSearchQuery}
+                             onChange={(e) => setBookSearchQuery(e.target.value)}
+                             placeholder="Search books by title or author..."
+                             className="w-full bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-900 dark:text-white rounded-xl pl-12 pr-4 py-3.5 text-sm font-medium focus:outline-none focus:border-[#ffdb4d] transition shadow-sm"
+                           />
+                         </div>
+                         <div className="relative w-full sm:w-auto min-w-[180px]">
+                           <select
+                             value={bookCategoryFilter}
+                             onChange={(e) => setBookCategoryFilter(e.target.value)}
+                             className="w-full bg-white dark:bg-[#111] border border-gray-200 dark:border-[#333] text-gray-900 dark:text-white rounded-xl px-4 py-3.5 text-sm font-bold focus:outline-none focus:border-[#ffdb4d] shadow-sm transition"
+                           >
+                             <option value="ALL">All categories</option>
+                             {uniqueCats.map((cat: any) => (
+                               <option key={cat} value={cat}>{cat}</option>
+                             ))}
+                           </select>
+                         </div>
                        </div>
-                    </div>
-                    <button className="border-2 border-[#ffdb4d] text-black dark:text-[#ffdb4d] hover:bg-[#ffdb4d] hover:text-black dark:hover:text-black px-6 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition whitespace-nowrap w-full sm:w-auto shadow-sm">
-                       View Library Details <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M14 5l7 7m0 0l-7 7m7-7H3" /></svg>
-                    </button>
-                 </div>
 
-                 <div className="bg-white dark:bg-transparent border border-gray-200 dark:border-[#333] rounded-3xl overflow-hidden shadow-sm">
-                    <table className="w-full text-left border-collapse">
-                      <thead>
-                        <tr className="border-b border-gray-200 dark:border-[#333] text-[10px] uppercase tracking-wider text-gray-400 font-bold bg-gray-50 dark:bg-black/20">
-                          <th className="p-5">Title</th>
-                          <th className="p-5">Category</th>
-                          <th className="p-5 text-center">Free Copies</th>
-                          <th className="p-5 text-center">Action</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-gray-100 dark:divide-[#222]">
-                        {mockCatalog.map(book => (
-                          <tr key={book.id} className="hover:bg-gray-50 dark:hover:bg-[#111] transition group">
-                            <td className="p-5">
-                               <p className="text-sm font-bold text-gray-900 dark:text-white mb-1">{book.title}</p>
-                               <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{book.author}</p>
-                            </td>
-                            <td className="p-5 text-xs font-bold text-gray-600 dark:text-gray-400">{book.cat}</td>
-                            <td className="p-5 text-center text-sm font-black text-gray-900 dark:text-white">{book.free}</td>
-                            <td className="p-5 text-center">
-                               <button className="border-2 border-[#ffdb4d] text-[#d4af37] dark:text-[#ffdb4d] hover:bg-[#ffdb4d] hover:text-black dark:hover:text-black px-5 py-2.5 rounded-xl text-xs font-bold transition shadow-sm">
-                                 Reserve
-                               </button>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                 </div>
+                       {bookLibCandidates.length > 0 && (
+                         <div className="flex items-center gap-3 mb-6 overflow-x-auto hide-scrollbar pb-2">
+                           {bookLibCandidates.map((lib) => (
+                             <button
+                               key={lib.id}
+                               type="button"
+                               onClick={() => loadBooksForLib(lib.id)}
+                               className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-bold whitespace-nowrap border transition cursor-pointer ${
+                                 activeLibId === lib.id
+                                   ? 'bg-[#ffdb4d] text-black border-[#ffdb4d] shadow-sm'
+                                   : 'bg-white dark:bg-[#111] border-gray-200 dark:border-[#333] text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+                               }`}
+                             >
+                               {lib.name}
+                             </button>
+                           ))}
+                           {activeLibId && libraryBooks.length === 0 && !libraryBooksLoading && (
+                             <button
+                               type="button"
+                               onClick={() => loadBooksForLib(activeLibId)}
+                               className="px-4 py-2.5 rounded-xl text-xs font-bold border border-gray-300 dark:border-[#333] text-gray-600 dark:text-gray-300 hover:border-[#ffdb4d] cursor-pointer"
+                             >
+                               ↻ Load Books
+                             </button>
+                           )}
+                         </div>
+                       )}
+
+                       <div className="bg-white dark:bg-transparent border border-gray-200 dark:border-[#333] rounded-3xl overflow-hidden shadow-sm">
+                         {libraryBooksLoading ? (
+                           <div className="p-12 text-center text-sm font-bold text-gray-500">Loading books for this library…</div>
+                         ) : filteredBooks.length === 0 ? (
+                           <div className="p-12 text-center space-y-2">
+                             <div className="text-4xl">📚</div>
+                             <p className="text-base font-bold text-gray-900 dark:text-white">No books available for this library</p>
+                             <p className="text-xs text-gray-500 dark:text-gray-400">
+                               This library has not registered any books in the catalog yet. Select another library above or ask at the circulation desk.
+                             </p>
+                           </div>
+                         ) : (
+                           <table className="w-full text-left border-collapse">
+                             <thead>
+                               <tr className="border-b border-gray-200 dark:border-[#333] text-[10px] uppercase tracking-wider text-gray-400 font-bold bg-gray-50 dark:bg-black/20">
+                                 <th className="p-5">Title</th>
+                                 <th className="p-5">Category</th>
+                                 <th className="p-5 text-center">Available Copies</th>
+                                 <th className="p-5 text-center">Code</th>
+                               </tr>
+                             </thead>
+                             <tbody className="divide-y divide-gray-100 dark:divide-[#222]">
+                               {filteredBooks.map((book: any) => (
+                                 <tr key={book.id} className="hover:bg-gray-50 dark:hover:bg-[#111] transition group">
+                                   <td className="p-5">
+                                     <p className="text-sm font-bold text-gray-900 dark:text-white mb-1">{book.title}</p>
+                                     <p className="text-xs font-medium text-gray-500 dark:text-gray-400">{book.author || 'Unknown Author'}</p>
+                                   </td>
+                                   <td className="p-5 text-xs font-bold text-gray-600 dark:text-gray-400">{book.category || 'General'}</td>
+                                   <td className="p-5 text-center text-sm font-black text-gray-900 dark:text-white">
+                                     {book.available_copies ?? book.availableCopies ?? book.total_copies ?? 0}
+                                   </td>
+                                   <td className="p-5 text-center font-mono text-xs text-gray-500">{book.book_code || book.bookCode || '—'}</td>
+                                 </tr>
+                               ))}
+                             </tbody>
+                           </table>
+                         )}
+                       </div>
+                     </>
+                   );
+                 })()}
 
                  <p className="text-xs text-gray-400 mt-6 font-medium text-center sm:text-left">Ask at the library's desk to borrow a book.</p>
               </div>
@@ -2067,24 +2149,23 @@ export default function StudentDashboardPage() {
               {/* Extension Duration Selector */}
               <div>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 uppercase mb-2">
-                  Select Additional Duration (up to {extendOptions?.maxExtendMinutes ?? 240} min):
+                  Select Additional Duration (Auto up to {extendOptions?.maxExtendMinutes ?? 240} min · Owner Approval above cap):
                 </label>
                 <div className="grid grid-cols-5 gap-2">
                   {[30, 60, 120, 180, 240].map((mins) => {
                     const maxAllowed = extendOptions?.maxExtendMinutes ?? 240;
-                    const disabled = mins > maxAllowed;
+                    const needsApproval = maxAllowed <= 0 || mins > maxAllowed;
                     return (
                       <button
                         key={mins}
                         type="button"
-                        disabled={disabled}
                         onClick={() => setTopupMinutes(mins)}
-                        className={`py-2 px-2 rounded-xl border text-xs font-bold transition ${
-                          disabled
-                            ? 'opacity-35 cursor-not-allowed border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-400'
-                            : topupMinutes === mins
-                            ? 'border-violet-600 bg-violet-600 text-white shadow-md shadow-violet-500/20 cursor-pointer'
-                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-violet-400 cursor-pointer'
+                        className={`py-2 px-2 rounded-xl border text-xs font-bold transition cursor-pointer ${
+                          topupMinutes === mins
+                            ? needsApproval
+                              ? 'border-amber-500 bg-amber-500 text-slate-950 shadow-md'
+                              : 'border-violet-600 bg-violet-600 text-white shadow-md shadow-violet-500/20'
+                            : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-violet-400'
                         }`}
                       >
                         +{mins >= 60 ? `${mins / 60}h` : `${mins}m`}
@@ -2096,17 +2177,21 @@ export default function StudentDashboardPage() {
                   <span className="text-[11px] font-semibold text-slate-500">Custom (min):</span>
                   <input
                     type="number"
-                    min={1}
-                    max={extendOptions?.maxExtendMinutes ?? 240}
+                    min={15}
+                    max={360}
                     value={topupMinutes}
                     onChange={(e) => {
-                      const maxAllowed = extendOptions?.maxExtendMinutes ?? 240;
-                      const val = Math.max(1, Math.min(maxAllowed, Number(e.target.value) || 1));
+                      const val = Math.max(15, Math.min(360, Number(e.target.value) || 15));
                       setTopupMinutes(val);
                     }}
                     className="w-24 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-bold text-slate-800 dark:text-white"
                   />
                 </div>
+                {((extendOptions?.maxExtendMinutes ?? 240) <= 0 || topupMinutes > (extendOptions?.maxExtendMinutes ?? 240)) && (
+                  <p className="mt-2 text-[11px] font-bold text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-300 dark:border-amber-800 rounded-xl px-3 py-2">
+                    📩 Exceeds automatic cap — clicking below will send an approval request to the Library Owner.
+                  </p>
+                )}
               </div>
 
               {/* Seat Availability / Alternatives */}
@@ -2160,7 +2245,11 @@ export default function StudentDashboardPage() {
                   onClick={handleConfirmTopup}
                   className="flex-1 py-2.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-md shadow-violet-500/20 disabled:opacity-50 cursor-pointer"
                 >
-                  {topupLoading ? 'Extending…' : `Confirm +${topupMinutes}m Extension`}
+                  {topupLoading
+                    ? 'Submitting…'
+                    : ((extendOptions?.maxExtendMinutes ?? 240) <= 0 || topupMinutes > (extendOptions?.maxExtendMinutes ?? 240))
+                    ? `📩 Request Owner Approval (+${topupMinutes}m)`
+                    : `Confirm +${topupMinutes}m Extension`}
                 </button>
               </div>
             </div>

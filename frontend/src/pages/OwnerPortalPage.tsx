@@ -1116,6 +1116,8 @@ export default function OwnerPortalPage() {
   const [walkinLookupLoading, setWalkinLookupLoading] = useState(false);
   const [walkinLookupState, setWalkinLookupState] = useState<'IDLE' | 'NOT_FOUND' | 'FOUND_UNCLAIMED' | 'FOUND_CLAIMED'>('IDLE');
   const [walkinLookupRecord, setWalkinLookupRecord] = useState<any | null>(null);
+  const [walkinStudentHistory, setWalkinStudentHistory] = useState<any | null>(null);
+  const [extensionRequests, setExtensionRequests] = useState<any[]>([]);
 
   // Roster Bulk Upload & Pre-Registration List
   const [preRegList, setPreRegList] = useState<any[]>([
@@ -1160,22 +1162,35 @@ export default function OwnerPortalPage() {
     } catch (_) {}
   }, [library?.id]);
 
+  const fetchExtensionRequests = useCallback(async () => {
+    if (!library?.id) return;
+    try {
+      const { data } = await api.get(`/api/v1/partner/libraries/${library.id}/extension-requests`);
+      if (data?.success && Array.isArray(data.data)) {
+        setExtensionRequests(data.data);
+      }
+    } catch (_) {}
+  }, [library?.id]);
+
   useEffect(() => {
-    if (library?.id) {
-      fetchMasterAuditRoster();
-      fetchPendingVisitorRequests();
-      const visitorTimer = setInterval(fetchPendingVisitorRequests, 5000);
-      return () => clearInterval(visitorTimer);
-    }
-    if (activeTab === 'walkin' && library?.id) {
+    if (!library?.id) return;
+    fetchMasterAuditRoster();
+    fetchPendingVisitorRequests();
+    fetchLibraryComplaints();
+    fetchExtensionRequests();
+
+    if (activeTab === 'walkin') {
       fetchPreRegisteredStudents(library.id, preRegQuery);
     }
-    if ((activeTab === 'complaints' || activeTab === 'master-audit' || activeTab === 'fees') && library?.id) {
+
+    const timer = setInterval(() => {
+      fetchPendingVisitorRequests();
       fetchLibraryComplaints();
-      const timer = setInterval(fetchLibraryComplaints, 5000);
-      return () => clearInterval(timer);
-    }
-  }, [activeTab, library?.id, preRegQuery, fetchLibraryComplaints, fetchMasterAuditRoster, fetchPendingVisitorRequests]);
+      fetchExtensionRequests();
+    }, 5000);
+
+    return () => clearInterval(timer);
+  }, [activeTab, library?.id, preRegQuery, fetchLibraryComplaints, fetchExtensionRequests, fetchMasterAuditRoster, fetchPendingVisitorRequests]);
 
   const handleResolveComplaint = async (complaintId: string, newStatus: string = 'RESOLVED') => {
     setComplaintActionLoading(complaintId);
@@ -1205,6 +1220,15 @@ export default function OwnerPortalPage() {
     setWalkinLookupLoading(true);
     setWalkinLookupState('IDLE');
     setWalkinLookupRecord(null);
+    setWalkinStudentHistory(null);
+
+    api.get(`/api/v1/partner/libraries/${library.id}/student-history?query=${encodeURIComponent(q)}`)
+      .then((histRes) => {
+        if (histRes.data?.success && histRes.data?.data) {
+          setWalkinStudentHistory(histRes.data.data);
+        }
+      })
+      .catch(() => {});
 
     try {
       // 1. Try student CRM profile lookup first
@@ -7939,6 +7963,123 @@ export default function OwnerPortalPage() {
                         ✓ Assign Desk {walkinSeatCode || '(Select Seat)'} ({walkinDurationHours}h) &amp; Lock Session
                       </button>
                     </div>
+
+                    {/* Student History, Hours & Fairness Score */}
+                    {walkinStudentHistory && (
+                      <div className="mt-4 p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h4 className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                            📊 Student History, Hours &amp; Fairness Standing
+                          </h4>
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
+                            <span className="px-2.5 py-0.5 rounded-full bg-sky-100 dark:bg-sky-900/40 text-sky-800 dark:text-sky-200">
+                              ⏱ {walkinStudentHistory.totalHours ?? 0}h Studied
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/40 text-emerald-800 dark:text-emerald-200">
+                              Shown {walkinStudentHistory.shownCount ?? 0} / {walkinStudentHistory.bookedCount ?? 0}
+                            </span>
+                            <span className="px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200">
+                              Fairness A = {walkinStudentHistory.attendanceScore ?? 0.67}
+                            </span>
+                          </div>
+                        </div>
+                        {(walkinStudentHistory.bookings || []).length === 0 ? (
+                          <p className="text-xs text-slate-400">No prior bookings recorded at this library yet.</p>
+                        ) : (
+                          <div className="max-h-44 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                            {walkinStudentHistory.bookings.map((hb: any) => (
+                              <div key={hb.id} className="py-2 flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <span className="font-mono font-bold text-slate-900 dark:text-white">
+                                    Desk {hb.seat_code || '—'}
+                                  </span>
+                                  <span className="mx-1.5 text-slate-400">•</span>
+                                  <span className="text-slate-600 dark:text-slate-300">
+                                    {hb.valid_from ? new Date(hb.valid_from).toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : ''}
+                                    {' → '}
+                                    {hb.valid_until ? new Date(hb.valid_until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
+                                  </span>
+                                  {hb.stepped_out_reason && (
+                                    <span className="ml-2 text-amber-600 dark:text-amber-400 font-semibold">
+                                      (Stepped out: {hb.stepped_out_reason})
+                                    </span>
+                                  )}
+                                  {hb.cancellation_reason && (
+                                    <span className="ml-2 text-rose-600 dark:text-rose-400 font-semibold">
+                                      (Reason: {hb.cancellation_reason})
+                                    </span>
+                                  )}
+                                </div>
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                                  hb.status === 'IN_USE' || hb.status === 'COMPLETED'
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'
+                                    : hb.status === 'CANCELLED' || hb.status === 'REMOVED'
+                                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'
+                                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                }`}>
+                                  {hb.status}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Pending Seat Extension Approval Requests */}
+              {extensionRequests.length > 0 && (
+                <div className="p-5 rounded-2xl bg-violet-50 dark:bg-violet-950/30 border border-violet-300 dark:border-violet-800 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-sm font-black text-violet-900 dark:text-violet-200">
+                      ⚡ Pending Seat Extension Requests ({extensionRequests.length})
+                    </h4>
+                  </div>
+                  <div className="space-y-2">
+                    {extensionRequests.map((er: any) => (
+                      <div key={er.id} className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-violet-200 dark:border-violet-800 flex flex-wrap items-center justify-between gap-3">
+                        <div className="text-xs">
+                          <strong className="text-slate-900 dark:text-white">{er.student_name}</strong>
+                          {er.institute_id_number && <span className="ml-1.5 font-mono text-slate-500">({er.institute_id_number})</span>}
+                          <span className="mx-1.5 text-slate-400">•</span>
+                          <span className="font-mono font-bold text-violet-700 dark:text-violet-300">Desk {er.seat_code} (+{er.requested_minutes}m)</span>
+                          <p className="text-[11px] text-slate-500 mt-0.5">{er.reason}</p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await api.post(`/api/v1/partner/extension-requests/${er.id}/respond`, { decision: 'APPROVE' });
+                                fetchExtensionRequests();
+                                if (library?.id) fetchLiveSeats(library.id);
+                              } catch (e: any) {
+                                alert(e?.response?.data?.message || 'Failed to approve extension.');
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-black cursor-pointer"
+                          >
+                            ✓ Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                await api.post(`/api/v1/partner/extension-requests/${er.id}/respond`, { decision: 'REJECT' });
+                                fetchExtensionRequests();
+                              } catch (e: any) {
+                                alert(e?.response?.data?.message || 'Failed to reject extension.');
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-black cursor-pointer"
+                          >
+                            ✕ Reject
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

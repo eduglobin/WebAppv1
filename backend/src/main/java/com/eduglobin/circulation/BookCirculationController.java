@@ -48,6 +48,14 @@ public class BookCirculationController {
         return ResponseEntity.ok(ApiResponse.success(books));
     }
 
+    @GetMapping("/libraries/{libraryId}/books")
+    public ResponseEntity<ApiResponse<List<Map<String, Object>>>> listLibraryBooksForStudents(
+            @PathVariable UUID libraryId,
+            @RequestParam(required = false) String query) {
+        List<Map<String, Object>> books = circulationService.searchCatalog(libraryId, query);
+        return ResponseEntity.ok(ApiResponse.success(books));
+    }
+
     // ─── Module 33: Issue / Reissue / Return Endpoints ─────────────────────
 
     @PostMapping("/partner/books/{bookId}/issue")
