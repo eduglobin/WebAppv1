@@ -46,22 +46,22 @@ public class FlexibleSlotAvailabilityService {
     }
 
     /**
-     * Module 27: Enforces maximum total daily usage per student per library for the target date.
+     * Module 27: Enforces maximum 2 seat bookings per student per library per day.
+     * Cancelled bookings (e.g., cancelled by owner) do not count toward the daily cap of 2.
      */
     public void enforceDailyCap(UUID studentId, UUID libraryId, Duration requestedDuration) {
         enforceDailyCap(studentId, libraryId, Instant.now(), requestedDuration);
     }
 
     public void enforceDailyCap(UUID studentId, UUID libraryId, Instant targetStart, Duration requestedDuration) {
-        Map<String, Object> libRules = getLibraryFlexibleRules(libraryId);
-        int maxDailyMins = (Integer) libRules.getOrDefault("maxDailyMinutesPerStudent", 360);
+        final int maxDailyBookings = 2;
 
         ZoneId ist = ZoneId.of("Asia/Kolkata");
         LocalDate targetDate = (targetStart != null ? targetStart : Instant.now()).atZone(ist).toLocalDate();
         Instant dayStart = targetDate.atStartOfDay(ist).toInstant();
         Instant dayEnd = targetDate.plusDays(1).atStartOfDay(ist).toInstant();
 
-        String sumSql = "SELECT COALESCE(SUM(EXTRACT(EPOCH FROM (valid_until - valid_from))/60), 0) " +
+        String countSql = "SELECT COUNT(*) " +
                 "FROM bookings " +
                 "WHERE student_id = :studentId " +
                 "AND library_id = :libraryId " +
@@ -74,14 +74,12 @@ public class FlexibleSlotAvailabilityService {
                 .addValue("dayStart", java.sql.Timestamp.from(dayStart))
                 .addValue("dayEnd", java.sql.Timestamp.from(dayEnd));
 
-        Double usedTodayMinsDbl = jdbcTemplate.queryForObject(sumSql, params, Double.class);
-        long usedTodayMins = usedTodayMinsDbl != null ? usedTodayMinsDbl.longValue() : 0;
-        long requestedMins = requestedDuration.toMinutes();
+        Integer bookingsToday = jdbcTemplate.queryForObject(countSql, params, Integer.class);
+        int count = bookingsToday != null ? bookingsToday : 0;
 
-        if (usedTodayMins + requestedMins > maxDailyMins) {
-            long remainingMins = Math.max(0, maxDailyMins - usedTodayMins);
-            throw new EduGlobinException("Daily booking cap of " + maxDailyMins + " minutes exceeded for " + targetDate + ". You have used " +
-                    usedTodayMins + " minutes on that day at this library (" + remainingMins + " minutes remaining).");
+        if (count >= maxDailyBookings) {
+            throw new EduGlobinException("Daily booking limit of " + maxDailyBookings + " seat bookings per day reached for " + targetDate +
+                    ". You already have " + count + " bookings on that day at this library.");
         }
     }
 
